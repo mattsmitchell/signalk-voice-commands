@@ -10,11 +10,11 @@ Use the directory for the active Signal K configuration. Back it up first. For t
 
 ```sh
 cd ~/.signalk
-npm install --no-save --ignore-scripts --no-audit --no-fund https://github.com/mattsmitchell/signalk-voice-commands/archive/refs/heads/main.tar.gz
+npm install --save --ignore-scripts --no-audit --no-fund https://github.com/mattsmitchell/signalk-voice-commands/archive/refs/heads/main.tar.gz
 sudo systemctl restart signalk
 ```
 
-Enable **Voice Commands** in Signal K plugin configuration. Leave all optional features off. In the same logged-in admin browser open `/plugins/signalk-voice-commands/ui/index.html`. Try a phrase without sending audio or executing commands. Refresh for recent activity, delivery results, aliases and currently discovered CZone states. Edit aliases in plugin configuration, for example “how fast” → “speed over ground”. Use one exact phrase per mapping. Multiple different matches are rejected.
+Sign in as an administrator and open **Apps & Plugins → Configuration** (older servers use **Server → Plugin Config**). Choose **All Plugins**, search for `voice`, then enable **Voice Commands** and save. New plugins may appear under **Unconfigured**, separate from **Disabled**. Direct link on your server: `/admin/#/serverConfiguration/plugins/signalk-voice-commands`. The Store catalog can omit a locally installed preview. If the console already loads, skip reinstallation. Use `/plugins/signalk-voice-commands/overview` to check the live `active` flag. Leave all optional features off. In the same logged-in admin browser open `/plugins/signalk-voice-commands/ui/index.html`. Try a phrase without sending audio or executing commands. Refresh for recent activity, delivery results, aliases and currently discovered CZone states. Edit aliases in plugin configuration, for example “how fast” → “speed over ground”. Use one exact phrase per mapping. Multiple different matches are rejected.
 
 ### First authenticated request
 
