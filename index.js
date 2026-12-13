@@ -64,8 +64,15 @@ module.exports = (app) => {
     })
     fs.renameSync(file + '.tmp', file)
   }
-  const canSkip = () =>
-    !!(options.music && options.queue?.trim() && process.env.MA_TOKEN?.trim())
+  const musicStatus = () =>
+    !options.music
+      ? 'off'
+      : !options.queue?.trim()
+        ? 'missing queue ID'
+        : !process.env.MA_TOKEN?.trim()
+          ? 'missing MA_TOKEN'
+          : 'ready'
+  const canSkip = () => musicStatus() === 'ready'
   const utterance = (text) => interpret(app, text, options.aliases || [])
   async function dispatch(row, generation) {
     const base = 'http://127.0.0.1:8770'
@@ -223,6 +230,7 @@ module.exports = (app) => {
         speak: !!options.speak,
         legacy: !!options.legacy,
         music: canSkip(),
+        musicStatus: musicStatus(),
         devices: active ? equipment(app) : [],
         aliases: options.aliases || [],
         rows,

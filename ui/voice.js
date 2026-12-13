@@ -81,7 +81,7 @@ async function load() {
       ? 'Listening on voice.command · Speech ' +
         (state.speak ? 'on' : 'off') +
         ' · Music ' +
-        (state.music ? 'ready' : 'off') +
+        (state.musicStatus || (state.music ? 'ready' : 'off')) +
         ' · APK compatibility ' +
         (state.legacy ? 'on' : 'off')
       : 'Plugin disabled'
@@ -122,3 +122,4 @@ document.querySelectorAll('nav button').forEach(
     }),
 )
 load()
+window.addEventListener('focus', load)

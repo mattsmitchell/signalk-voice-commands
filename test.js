@@ -119,3 +119,42 @@ test('music opt-in, dry run, duplicate suppression and no retry on 400', async (
   assert.equal(h('', 'legacy', v).statusCode, 409)
   assert.equal(posts, 1)
 })
+test('Sugar Shack switches and solar fallback', () => {
+  const { interpret } = require('./interpret')
+  const leaf = (value, age = 0) => ({
+    value,
+    timestamp: new Date(Date.now() - age).toISOString(),
+  })
+  const light = { switch: { state: leaf(false, 901000) } }
+  const monitoring = {
+    Solar_Port: { power: leaf(0) },
+    Solar_Stbd: { power: leaf(12) },
+    Solar_Arch_Port: { power: leaf(30) },
+    Solar_Arch_Stbd: { power: leaf(15) },
+  }
+  const root = { monitoring, Galley_Stove_Light: light }
+  const solar = {}
+  const ask = (s, a) =>
+    interpret(
+      { getSelfPath: (p) => (p === 'electrical.czone' ? root : solar) },
+      s,
+      a,
+    )
+  const q = 'Is the galley light on?'
+  assert.match(
+    ask(q).answer,
+    /Galley Stove Light was last reported off 15 minutes ago/,
+  )
+  root.Galley_Sink_Lights = light
+  assert.equal(ask(q).kind, 'clarification')
+  assert.equal(ask('turn on the galley light'), null)
+  assert.equal(
+    ask(q, [{ phrase: 'galley light', command: 'Galley Stove Light' }]).kind,
+    'circuit',
+  )
+  assert.match(ask('how much solar are we making?').answer, /57 watts from 4/)
+  monitoring.Solar_Port.power = leaf(999, 180000)
+  assert.match(ask('solar status').answer, /57 watts from 3/)
+  solar.a = { power: leaf(9) }
+  assert.match(ask('solar status').answer, /9 watts from 1/)
+})

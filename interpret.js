@@ -156,7 +156,7 @@ function interpret(app, input, aliases = []) {
       text,
     )
   ) {
-    const values = Object.values(app.getSelfPath('electrical.solar') || {})
+    let values = Object.values(app.getSelfPath('electrical.solar') || {})
       .map((item) =>
         [item?.panelPower, item?.power].find(
           (v) =>
@@ -164,30 +164,83 @@ function interpret(app, input, aliases = []) {
         ),
       )
       .filter(Boolean)
+    if (!values.length) {
+      const monitoring = app.getSelfPath('electrical.czone')?.monitoring || {}
+      values = [
+        'Solar_Port',
+        'Solar_Stbd',
+        'Solar_Arch_Port',
+        'Solar_Arch_Stbd',
+      ]
+        .map((name) => monitoring[name]?.power)
+        .filter(
+          (v) =>
+            Number.isFinite(v?.value) && v.value >= 0 && fresh(v.timestamp),
+        )
+    }
     return {
       kind: 'solar',
       answer: values.length
         ? Math.round(values.reduce((s, v) => s + v.value, 0)) +
           ' watts from ' +
           values.length +
-          ' reporting solar controllers.'
+          (values.length === 1
+            ? ' reporting solar controller.'
+            : ' reporting solar controllers.')
         : 'Solar readings unavailable or stale.',
     }
   }
   const target = text.match(/^(?:is|are) (?:the )?(.+?) (?:on|off|active)$/)
   if (target) {
-    const hits = equipment(app).filter((e) => normalize(e.name) === target[1])
-    if (hits.length !== 1) return null
+    const names = new Set(
+      aliases
+        .filter((x) => normalize(x.phrase) === target[1])
+        .map((x) => normalize(x.command)),
+    )
+    if (names.size > 1) return null
+    const name = names.size ? [...names][0] : target[1]
+    const devices = equipment(app)
+    let hits = devices.filter((e) => normalize(e.name) === name)
+    if (!hits.length && !names.size) {
+      const singular = (s) => s.replace(/\blights\b/g, 'light')
+      const key = singular(name)
+      hits = devices.filter((e) => singular(normalize(e.name)) === key)
+      if (!hits.length && key.endsWith(' light')) {
+        const prefix = key.slice(0, -5)
+        hits = devices.filter((e) => {
+          const label = singular(normalize(e.name))
+          return (
+            e.kind === 'circuit' &&
+            label.startsWith(prefix) &&
+            label.endsWith(' light')
+          )
+        })
+      }
+    }
+    if (hits.length > 1)
+      return {
+        kind: 'clarification',
+        answer:
+          'Which one? ' +
+          hits
+            .slice(0, 4)
+            .map((e) => e.name + ' ' + e.kind)
+            .join(', ') +
+          '?',
+      }
+    if (!hits.length) return null
     const e = hits[0]
+    const state = e.state ? 'on' : 'off'
+    const age = Date.now() - Date.parse(e.timestamp)
+    const when =
+      age >= 120000
+        ? Math.floor(age / 60000) + ' minutes ago'
+        : 'at an unknown time'
     return {
       kind: e.kind,
-      answer:
-        e.name +
-        (fresh(e.timestamp)
-          ? e.state
-            ? ' is on.'
-            : ' is off.'
-          : ' status is stale or unavailable.'),
+      answer: fresh(e.timestamp)
+        ? e.name + ' is ' + state + '.'
+        : e.name + ' was last reported ' + state + ' ' + when + '.',
     }
   }
   let answer = query(app, text)

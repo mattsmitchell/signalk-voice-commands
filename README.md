@@ -1,6 +1,6 @@
 # Signal K Voice Commands
 
-0.2.0 • onboard preview for Node.js 22 or newer. No runtime dependencies.
+0.2.1 • onboard preview for Node.js 22 or newer. No runtime dependencies.
 
 The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. No electrical switching.
 
@@ -42,7 +42,7 @@ For stronger replay protection include `issuedAt` in the object. Supplied timest
 - Wind speed, apparent wind speed, water temperature
 - Is the anchor light on, are the galley lights off, is sailing active
 
-House bank 0, positive current for charging, true heading/course, depth below transducer. Solar sums one recent panelPower or power reading per controller and reports the count. Electrical and CZone readings expire after 120 seconds, navigation and environment after 15. A switch with no recent updates can be stale even if unchanged. No fuzzy matching. CZone names come from electrical.czone and electrical.czone.modes slugs with boolean switch.state values.
+House bank 0, positive current for charging, true heading/course, depth below transducer. Solar sums one recent panelPower or power reading per controller and reports the count. When no standard solar readings are fresh, the plugin uses CZone monitoring power for Solar_Port, Solar_Stbd, Solar_Arch_Port and Solar_Arch_Stbd. Check the reported count for partial totals. Electrical measurements expire after 120 seconds, navigation and environment after 15. Older switch states are explicitly reported as historical because CZone suppresses unchanged switches. Exact names take priority over shortened light names. For status questions an alias can also map a name such as “galley light” to “Galley Stove Light”. CZone names come from electrical.czone and electrical.czone.modes slugs with boolean switch.state values.
 
 ## Optional features
 

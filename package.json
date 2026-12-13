@@ -1,6 +1,6 @@
 {
   "name": "signalk-voice-commands",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Signal K information, CZone status and optional next-track commands",
   "main": "index.js",
   "private": true,
