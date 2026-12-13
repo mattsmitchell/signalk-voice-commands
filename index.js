@@ -1,0 +1,245 @@
+'use strict'
+const fs = require('node:fs')
+const path = require('node:path')
+const { randomUUID } = require('node:crypto')
+const done = (statusCode, message) => ({
+  state: 'COMPLETED',
+  statusCode,
+  message,
+})
+const { normalize, interpret, equipment } = require('./interpret')
+const schema = {
+  type: 'object',
+  properties: {
+    speak: {
+      type: 'boolean',
+      default: false,
+      title: 'Speak answers via local Boat Assistant (8770)',
+    },
+    legacy: {
+      type: 'boolean',
+      default: false,
+      title:
+        'Accept Boaty 0.1.1 PUTs (disable matching Node-RED handler first)',
+    },
+    music: {
+      type: 'boolean',
+      default: false,
+      title:
+        'Allow next track for all permitted PUT clients (requires MA_TOKEN and queue)',
+    },
+    queue: { type: 'string', title: 'Music Assistant queue ID', default: '' },
+    aliases: {
+      type: 'array',
+      title: 'Exact phrase aliases',
+      items: {
+        type: 'object',
+        required: ['phrase', 'command'],
+        properties: {
+          phrase: { type: 'string', minLength: 1, title: 'Spoken phrase' },
+          command: { type: 'string', minLength: 1, title: 'Command' },
+        },
+      },
+    },
+  },
+}
+module.exports = (app) => {
+  let rows = [],
+    file,
+    options = {},
+    active = false,
+    busy = false,
+    last = 0,
+    epoch = 0
+  const plugin = {
+    id: 'signalk-voice-commands',
+    name: 'Voice Commands',
+    description: 'Spoken questions and optional next-track control',
+    schema,
+  }
+  function save() {
+    fs.writeFileSync(file + '.tmp', JSON.stringify(rows), {
+      mode: 0o600,
+      flush: true,
+    })
+    fs.renameSync(file + '.tmp', file)
+  }
+  const canSkip = () =>
+    !!(options.music && options.queue?.trim() && process.env.MA_TOKEN?.trim())
+  const utterance = (text) => interpret(app, text, options.aliases || [])
+  async function dispatch(row, generation) {
+    const base = 'http://127.0.0.1:8770'
+    const status = await fetch(base + '/status', {
+      signal: AbortSignal.timeout(3000),
+      redirect: 'error',
+    })
+    if (
+      !status.ok ||
+      (await status.json()).busy !== false ||
+      !active ||
+      generation !== epoch
+    )
+      return 'Skipped: busy or unavailable'
+    const music = row.kind === 'skip'
+    const headers = { 'Content-Type': 'application/json' }
+    if (music) headers.Authorization = 'Bearer ' + process.env.MA_TOKEN.trim()
+    const body = music
+      ? {
+          command: 'player_queues/next',
+          message_id: row.id,
+          args: { queue_id: options.queue.trim() },
+        }
+      : { text: row.answer }
+    const result = await fetch(
+      music ? 'http://127.0.0.1:8095/api' : base + '/say',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(music ? 6000 : 90000),
+        redirect: 'error',
+      },
+    )
+    if (!result.ok) return 'Unconfirmed HTTP ' + result.status
+    const data = await result.json()
+    if (music)
+      return data === null || data === true || data?.success === true
+        ? 'Request accepted'
+        : 'Unconfirmed'
+    if (Number.isFinite(data?.tts_seconds))
+      row.ttsMs = Math.round(data.tts_seconds * 1000)
+    return data?.status === 'ok' ? 'Confirmed' : 'Unconfirmed'
+  }
+  function handle(_ctx, route, value, callback) {
+    if (!active) return done(503, 'Stopped')
+    const obj = typeof value === 'string' ? { text: value } : value
+    const id = obj?.id ?? randomUUID(),
+      device = obj?.deviceId ?? obj?.satellite ?? null
+    if (
+      typeof obj?.text !== 'string' ||
+      obj.text.length > 180 ||
+      typeof id !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,80}$/.test(id) ||
+      (device !== null && (typeof device !== 'string' || device.length > 100))
+    )
+      return done(400, 'Invalid command')
+    const text = normalize(obj.text),
+      prior = rows.find((r) => r.id === id)
+    if (prior) {
+      if (prior.text !== text || prior.claimedDeviceId !== device)
+        return done(409, 'ID already used')
+      if (prior.kind === 'skip')
+        return done(
+          prior.delivery === 'Request accepted' ? 200 : 409,
+          prior.delivery,
+        )
+      return done(200, prior.answer)
+    }
+    const now = Date.now()
+    if (obj.issuedAt !== undefined) {
+      const age = now - Date.parse(obj.issuedAt)
+      if (!(age >= -5000 && age <= 15000))
+        return done(408, 'Expired or invalid timestamp')
+    }
+    const result = utterance(text)
+    if (!result) return done(422, 'Unknown or ambiguous phrase')
+    const music = result.kind === 'skip'
+    if (music && !canSkip())
+      return done(403, 'Music control disabled or unconfigured')
+    const send = music || (options.speak && result.kind !== 'probe')
+    if (send && (busy || now - last < 2500)) return done(429, 'Busy')
+    const row = {
+      id,
+      claimedDeviceId: device,
+      route,
+      text,
+      at: new Date(now).toISOString(),
+      ...result,
+      delivery: send ? 'Pending' : 'Off',
+    }
+    const before = rows
+    rows = [row, ...rows].slice(0, 256)
+    try {
+      save()
+    } catch {
+      rows = before
+      return done(503, 'History unavailable')
+    }
+    if (send) {
+      busy = true
+      last = now
+      const gen = epoch
+      dispatch(row, gen)
+        .catch(() => 'Uncertain, no retry')
+        .then((status) => {
+          busy = false
+          row.delivery = status
+          row.elapsedMs = Date.now() - now
+          if (active && gen === epoch)
+            try {
+              save()
+            } catch {
+              app.error('Unable to save outcome')
+            }
+          if (music && callback)
+            callback(done(status === 'Request accepted' ? 200 : 502, status))
+        })
+        .catch(() => app.error('Unable to finish request'))
+    }
+    return music
+      ? { state: 'PENDING', statusCode: 202 }
+      : done(200, result.answer)
+  }
+  plugin.start = (opts = {}) => {
+    options = opts
+    const dir = app.getDataDirPath()
+    fs.mkdirSync(dir, { recursive: true })
+    file = path.join(dir, 'voice-history.json')
+    rows = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
+    if (!Array.isArray(rows)) throw Error('Invalid history')
+    for (const r of rows) {
+      r.delivery ??= r.audio || 'Off'
+      if (r.delivery === 'Pending') r.delivery = 'Uncertain after restart'
+    }
+    save()
+    active = true
+    app.registerActionHandler('vessels.self', 'voice.command', handle)
+    if (opts.legacy)
+      app.registerActionHandler(
+        'vessels.self',
+        'commands.voiceAssistant.command',
+        handle,
+      )
+  }
+  plugin.registerWithRouter = (router) => {
+    for (const file of ['index.html', 'voice.css', 'voice.js'])
+      router.get('/ui/' + file, (_req, res) =>
+        res.sendFile(path.join(__dirname, 'ui', file)),
+      )
+    router.get('/history', (_req, res) => res.json(rows))
+    router.get('/overview', (_req, res) =>
+      res.json({
+        active,
+        speak: !!options.speak,
+        legacy: !!options.legacy,
+        music: canSkip(),
+        devices: active ? equipment(app) : [],
+        aliases: options.aliases || [],
+        rows,
+      }),
+    )
+    router.get('/preview', (req, res) => {
+      const s = req.query.text
+      res.json(
+        active && typeof s === 'string' && s.length <= 180
+          ? utterance(s) || {}
+          : {},
+      )
+    })
+  }
+  plugin.stop = () => {
+    active = false
+    epoch++
+  }
+  return plugin
+}

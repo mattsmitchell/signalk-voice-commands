@@ -1,0 +1,16 @@
+{
+  "name": "signalk-voice-commands",
+  "version": "0.2.0",
+  "description": "Signal K information, CZone status and optional next-track commands",
+  "main": "index.js",
+  "private": true,
+  "keywords": [
+    "signalk-node-server-plugin"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,203 @@
+const normalize = (s) =>
+  s
+    .toLowerCase()
+    .replace(/[?!.,]/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:ok|okay|hey) )?sugar shack /, '')
+    .replace(/^please | please$/g, '')
+const measures = [
+  [
+    /^(?:battery status|how are (?:the |our )?(?:house )?batteries|state of charge|battery percentage)$/,
+    'House batteries',
+    'electrical.batteries.0.capacity.stateOfCharge',
+    100,
+    0,
+    'percent',
+  ],
+  [
+    /^(?:battery voltage|house voltage)$/,
+    'House battery voltage',
+    'electrical.batteries.0.voltage',
+    1,
+    2,
+    'volts',
+  ],
+  [
+    /^(?:battery current|are we charging)$/,
+    'House battery current',
+    'electrical.batteries.0.current',
+    1,
+    1,
+    'amps',
+  ],
+  [
+    /^(?:speed over ground|how fast are we going|boat speed)$/,
+    'Speed over ground',
+    'navigation.speedOverGround',
+    3600 / 1852,
+    1,
+    'knots',
+  ],
+  [
+    /^(?:true wind speed|wind speed|how strong is the wind)$/,
+    'True wind speed',
+    'environment.wind.speedTrue',
+    3600 / 1852,
+    1,
+    'knots',
+  ],
+  [
+    /^(?:apparent wind speed)$/,
+    'Apparent wind speed',
+    'environment.wind.speedApparent',
+    3600 / 1852,
+    1,
+    'knots',
+  ],
+  [
+    /^(?:water temperature|sea temperature|how warm is the water)$/,
+    'Water temperature',
+    'environment.water.temperature',
+    1,
+    1,
+    'degrees Celsius',
+  ],
+  [
+    /^(?:course over ground|what is our course)$/,
+    'Course over ground',
+    'navigation.courseOverGroundTrue',
+    180 / Math.PI,
+    0,
+    'degrees true',
+  ],
+  [
+    /^(?:heading|true heading|what is our heading)$/,
+    'Heading',
+    'navigation.headingTrue',
+    180 / Math.PI,
+    0,
+    'degrees true',
+  ],
+  [
+    /^(?:depth|water depth|how deep is it)$/,
+    'Depth below transducer',
+    'environment.depth.belowTransducer',
+    1,
+    1,
+    'metres',
+  ],
+]
+function query(app, text) {
+  if (text === 'probe') return 'Probe received'
+  const m = measures.find(([re]) => re.test(text))
+  if (!m) return null
+  const [, label, p, factor, places, unit] = m
+  const leaf = app.getSelfPath(p)
+  const age = Date.now() - Date.parse(leaf?.timestamp)
+  const value = leaf?.value
+  if (
+    !Number.isFinite(value) ||
+    !(age >= -5000 && age <= (p.startsWith('electrical') ? 120000 : 15000)) ||
+    (unit === 'percent' && (value < 0 || value > 1))
+  )
+    return label + ' unavailable or stale.'
+  let x = value * factor
+  if (unit === 'degrees Celsius') x -= 273.15
+  if (unit === 'degrees true') x = ((Math.round(x) % 360) + 360) % 360
+  if (unit === 'amps')
+    return x > 0.05
+      ? 'Charging at ' + x.toFixed(1) + ' amps.'
+      : x < -0.05
+        ? 'Discharging at ' + (-x).toFixed(1) + ' amps.'
+        : 'Battery current is near zero.'
+  return label + ' ' + x.toFixed(places) + ' ' + unit + '.'
+}
+const cleanName = (s) => s.replace(/[_-]+/g, ' ').trim()
+function equipment(app) {
+  const root = app.getSelfPath('electrical.czone') || {}
+  function scan(group, kind) {
+    return Object.entries(group || {}).flatMap(([slug, item]) => {
+      const leaf = item?.switch?.state
+      if (typeof leaf?.value !== 'boolean') return []
+      return [
+        {
+          name: cleanName(slug),
+          kind,
+          state: leaf.value,
+          timestamp: leaf.timestamp,
+        },
+      ]
+    })
+  }
+  return [...scan(root, 'circuit'), ...scan(root.modes, 'mode')].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )
+}
+function interpret(app, input, aliases = []) {
+  const original = normalize(input)
+  const targets = new Set(
+    aliases
+      .filter((x) => normalize(x.phrase) === original)
+      .map((x) => normalize(x.command)),
+  )
+  if (targets.size > 1) return null
+  const text = targets.size ? [...targets][0] : original
+  if (
+    /^(?:next (?:song|track)|skip(?: (?:this|the))?(?: song| track)?)$/.test(
+      text,
+    )
+  )
+    return { kind: 'skip', answer: 'Next track' }
+  if (text === 'test emma')
+    return { kind: 'test', answer: 'Voice test. Emma here.' }
+  if (
+    /^(?:solar production|solar status|how much solar are we (?:making|getting|producing))$/.test(
+      text,
+    )
+  ) {
+    const values = Object.values(app.getSelfPath('electrical.solar') || {})
+      .map((item) =>
+        [item?.panelPower, item?.power].find(
+          (v) =>
+            Number.isFinite(v?.value) && v.value >= 0 && fresh(v.timestamp),
+        ),
+      )
+      .filter(Boolean)
+    return {
+      kind: 'solar',
+      answer: values.length
+        ? Math.round(values.reduce((s, v) => s + v.value, 0)) +
+          ' watts from ' +
+          values.length +
+          ' reporting solar controllers.'
+        : 'Solar readings unavailable or stale.',
+    }
+  }
+  const target = text.match(/^(?:is|are) (?:the )?(.+?) (?:on|off|active)$/)
+  if (target) {
+    const hits = equipment(app).filter((e) => normalize(e.name) === target[1])
+    if (hits.length !== 1) return null
+    const e = hits[0]
+    return {
+      kind: e.kind,
+      answer:
+        e.name +
+        (fresh(e.timestamp)
+          ? e.state
+            ? ' is on.'
+            : ' is off.'
+          : ' status is stale or unavailable.'),
+    }
+  }
+  let answer = query(app, text)
+  if (!answer) return null
+  if (/batteries|battery status/.test(text))
+    answer += ' ' + query(app, 'battery current')
+  return { kind: text === 'probe' ? 'probe' : 'reading', answer }
+}
+function fresh(t) {
+  const age = Date.now() - Date.parse(t)
+  return age >= -5000 && age <= 120000
+}
+module.exports = { normalize, interpret, equipment }

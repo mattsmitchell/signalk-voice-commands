@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Voice Commands · Signal K</title
+  ><link rel="stylesheet" href="voice.css" />
+  <main>
+    <header>
+      <strong>◉ &nbsp; SIGNAL K &nbsp; / &nbsp; VOICE</strong
+      ><button id="reload">Refresh</button>
+    </header>
+    <h1>Voice commands</h1>
+    <p id="status" role="status">Checking plugin…</p>
+    <section>
+      <h2>Try a phrase</h2>
+      <p>Preview only. No playback or equipment changes.</p>
+      <form>
+        <input
+          id="phrase"
+          maxlength="180"
+          required
+          aria-label="Command"
+          placeholder="How are the batteries?"
+        /><button>Preview</button>
+      </form>
+      <output aria-live="polite"></output>
+      <div id="quick"></div>
+    </section>
+    <nav>
+      <button data-page="History">History</button
+      ><button data-page="CZone">CZone</button
+      ><button data-page="Aliases">Aliases</button>
+    </nav>
+    <div id="list"></div>
+    <footer>
+      Configure speech, aliases and music in Signal K → Server → Plugin Config →
+      Voice Commands.
+    </footer>
+  </main>
+  <script src="voice.js"></script>
+</html>

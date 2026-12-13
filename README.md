@@ -1,0 +1,57 @@
+# Signal K Voice Commands
+
+0.2.0 • onboard preview for Node.js 22 or newer. No runtime dependencies.
+
+The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. No electrical switching.
+
+## Install alongside Node-RED
+
+Use the directory for the active Signal K configuration. Back it up first. For the first trial, keep the existing Boaty flow enabled. During a maintenance window, run the following as the Signal K service account. Replace the example configuration directory as needed.
+
+```sh
+cd ~/.signalk
+npm install --no-save --ignore-scripts --no-audit --no-fund https://github.com/mattsmitchell/signalk-voice-commands/archive/refs/heads/main.tar.gz
+sudo systemctl restart signalk
+```
+
+Enable **Voice Commands** in Signal K plugin configuration. Leave all optional features off. In the same logged-in admin browser open `/plugins/signalk-voice-commands/ui/index.html`. Try a phrase without sending audio or executing commands. Refresh for recent activity, delivery results, aliases and currently discovered CZone states. Edit aliases in plugin configuration, for example “how fast” → “speed over ground”. Use one exact phrase per mapping. Multiple different matches are rejected.
+
+### First authenticated request
+
+With a read/write Signal K token already in TOKEN, test from the server. Replace port 3000 if necessary.
+
+```sh
+curl -sS -X PUT http://127.0.0.1:3000/signalk/v1/api/vessels/self/voice/command \\
+  -H "Authorization: Bearer ${TOKEN:?set TOKEN first}" \\
+  -H 'Content-Type: application/json' \\
+  -d '{"value":"probe"}'
+```
+
+Probe is silent. Check the History tab. Replace probe with a question. Structured clients should use the following shape, generating a new UUID and current ISO time per utterance.
+
+```json
+{"value":{"id":"example-id","deviceId":"salon","text":"battery status"}}
+```
+
+For stronger replay protection include `issuedAt` in the object. Supplied timestamps must be no more than 15 seconds old or 5 seconds ahead. Reuse the exact envelope on transport retry. Recent IDs are shared across inputs. A conflicting reuse is rejected. Bare strings have no retry protection. No guaranteed exactly-once delivery.
+
+## What to ask
+
+- Battery status, battery voltage, are we charging, solar production
+- How fast are we going, course over ground, heading, depth
+- Wind speed, apparent wind speed, water temperature
+- Is the anchor light on, are the galley lights off, is sailing active
+
+House bank 0, positive current for charging, true heading/course, depth below transducer. Solar sums one recent panelPower or power reading per controller and reports the count. Electrical and CZone readings expire after 120 seconds, navigation and environment after 15. A switch with no recent updates can be stale even if unchanged. No fuzzy matching. CZone names come from electrical.czone and electrical.czone.modes slugs with boolean switch.state values.
+
+## Optional features
+
+- **Speech** checks local Boat Assistant on port 8770 and calls /say once. A completed information request returns the answer separately from audio delivery. Check history for playback status. Busy announcements are not queued.
+- **Music** enables “skip this song” and “next track” for any permitted writer. Requires the local Boat Assistant idle check, Music Assistant on 8095, MA_TOKEN in the Signal K service environment and a queue ID in plugin configuration. Keep credentials out of source and aliases. The PUT returns pending followed by an asynchronous result. An accepted API request does not verify audible playback. No automatic retry. Audio and music dispatch share a busy guard and 2.5-second minimum interval.
+- **Boaty 0.1.1 compatibility** also accepts commands.voiceAssistant.command. Disable the old Node-RED PUT handler and deploy before enabling this option. Test the APK probe. Use a single handler per path. To roll back disable the plugin before enabling Node-RED again.
+
+Any client permitted to write the path can trigger enabled commands without arming. Do not enable optional actions on an untrusted server. Device IDs are caller claims, never authenticated by this handler. The last 256 accepted requests and their answers are stored in voice-history.json in plugin data and available to admin routes. Pending work is marked uncertain after restart and never replayed. Preview phrases travel in a query string and may appear in HTTP logs. Do not use secrets.
+
+## Development
+
+Run `npm test` for simulated Signal K and playback tests. Run `npm pack` to create a local installation archive. This preview is not published to npm.
