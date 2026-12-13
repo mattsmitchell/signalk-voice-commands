@@ -1,0 +1,71 @@
+const music = [
+  [/^pause(?: (?:the )?music)?$/, 'pause', 'Pause music'],
+  [/^(?:resume|play)(?: (?:the )?music)?$/, 'play', 'Resume music'],
+  [/^previous (?:song|track)$/, 'previous', 'Previous track'],
+  [/^(?:volume up|louder|turn (?:the )?volume up)$/, 'volume_up', 'Volume up'],
+  [/^(?:volume down|quieter|turn (?:the )?volume down)$/, 'volume_down', 'Volume down'],
+]
+function percent(text) {
+  if (/^(?:100|[1-9]?\d)$/.test(text)) return Number(text)
+  if (text === 'one hundred') return 100
+  const units = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ')
+  if (units.includes(text)) return units.indexOf(text)
+  const [ten, one, extra] = text.split(' ')
+  const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').indexOf(ten)
+  const digit = one ? units.indexOf(one) : 0
+  if (tens < 0 || extra || (one && (digit < 1 || digit > 9))) return null
+  return (tens + 2) * 10 + digit
+}
+
+function control(text, equipment, aliases, normalize) {
+  for (const [pattern, op, answer] of music) {
+    if (pattern.test(text)) return { kind: 'music', op, answer }
+  }
+  const volume = text.match(/^(?:set )?(?:the )?(?:music )?volume (?:to )?(.+?)(?: percent|%)?$/)
+  if (volume) {
+    const level = percent(volume[1])
+    return level === null ? null : { kind: 'music', op: 'volume_set', level, answer: 'Set volume to ' + level + ' percent' }
+  }
+
+  const before = text.match(/^(?:turn|switch) (on|off) (?:the )?(.+)$/)
+  const after = text.match(/^(?:turn|switch) (?:the )?(.+) (on|off)$/)
+  const dim = text.match(/^(?:dim|set) (?:the )?(.+?) to (.+?)(?: percent|%)$/)
+  if (!before && !after && !dim) return null
+  const name = before?.[2] ?? after?.[1] ?? dim[1]
+  const names = new Set(aliases.filter(a => normalize(a.phrase) === name).map(a => normalize(a.command)))
+  if (names.size > 1) return null
+  const target = [...names][0] ?? name
+  const hits = equipment().filter(e => normalize(e.name) === target)
+  if (hits.length !== 1) return null
+  const circuit = hits[0]
+  if (circuit.kind !== 'circuit' || !/^\w+$/.test(circuit.slug) || typeof circuit.state !== 'boolean') return null
+  const level = dim ? percent(dim[2]) : null
+  if (dim && (level === null || !circuit.dimmable)) return null
+  const value = dim ? level / 100 : (before?.[1] ?? after[2]) === 'on'
+  const answer = dim ? 'Set ' + circuit.name + ' to ' + level + ' percent' : 'Turn ' + circuit.name + (value ? ' on' : ' off')
+  return { kind: 'switch', slug: circuit.slug, field: dim ? 'brightness' : 'state', value, answer }
+}
+
+function permission(result, options) {
+  if (result.kind === 'switch') {
+    const entries = (options.circuits || []).filter(c => c.slug === result.slug)
+    if (entries.length !== 1 || entries[0].enabled !== true) return 'Voice switching disabled for ' + result.slug
+    if (result.field === 'brightness' && entries[0].dim !== true) return 'Voice dimming disabled for ' + result.slug
+  }
+  if (result.kind === 'music' && result.op.startsWith('volume_') && options.volume !== true)
+    return 'Voice volume disabled'
+  return ''
+}
+
+function musicBody(row, options) {
+  const op = row.op || 'next'
+  const queue = options.queue.trim()
+  if (op.startsWith('volume_')) {
+    const args = { player_id: options.player?.trim() || queue }
+    if (op === 'volume_set') args.volume_level = row.level
+    return { command: 'players/cmd/' + op, message_id: row.id, args }
+  }
+  return { command: 'player_queues/' + op, message_id: row.id, args: { queue_id: queue } }
+}
+
+module.exports = { control, permission, musicBody }

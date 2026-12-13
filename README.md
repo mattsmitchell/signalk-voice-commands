@@ -1,8 +1,8 @@
 # Signal K Voice Commands
 
-0.2.1 • onboard preview for Node.js 22 or newer. No runtime dependencies.
+0.3.0 • onboard preview for Node.js 22 or newer. No runtime dependencies.
 
-The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. No electrical switching.
+The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. CZone switching is disabled until individual circuits are enabled.
 
 ## Install alongside Node-RED
 
@@ -50,7 +50,13 @@ House bank 0, positive current for charging, true heading/course, depth below tr
 - **Music** enables “skip this song” and “next track” for any permitted writer. Requires the local Boat Assistant idle check, Music Assistant on 8095, MA_TOKEN in the Signal K service environment and a queue ID in plugin configuration. Keep credentials out of source and aliases. The PUT returns pending followed by an asynchronous result. An accepted API request does not verify audible playback. No automatic retry. Audio and music dispatch share a busy guard and 2.5-second minimum interval.
 - **Boaty 0.1.1 compatibility** also accepts commands.voiceAssistant.command. Disable the old Node-RED PUT handler and deploy before enabling this option. Test the APK probe. Use a single handler per path. To roll back disable the plugin before enabling Node-RED again.
 
-Any client permitted to write the path can trigger enabled commands without arming. Do not enable optional actions on an untrusted server. Device IDs are caller claims, never authenticated by this handler. The last 256 accepted requests and their answers are stored in voice-history.json in plugin data and available to admin routes. Pending work is marked uncertain after restart and never replayed. Preview phrases travel in a query string and may appear in HTTP logs. Do not use secrets.
+Any client permitted to write the path can trigger enabled commands without arming. Do not enable optional actions on an untrusted server. Device IDs are caller claims, never authenticated by this handler. The last 256 recorded requests and their answers are stored in voice-history.json in plugin data and available to admin routes. Pending work is marked uncertain after restart and never replayed. Preview phrases travel in a query string and may appear in HTTP logs. Do not use secrets.
+
+## Music and CZone controls
+
+Music supports skip, previous track, pause and resume. Enable voice volume separately for volume up, volume down and requests like “set volume to twenty five percent”. Set the Music Assistant player ID if it differs from the queue ID.
+
+In Signal K plugin configuration, add each permitted circuit using the exact slug displayed in the Voice Commands CZone tab. Enable on/off and optionally dimming for that circuit. Voice writes use the CZone plugin's own handlers and permissions, including its read/write and confirmation settings. Use exact circuit names or an explicitly configured alias. Switches require a recent timestamp and transaction ID on voice.command. Modes and inputs remain read-only. A completed action indicates the downstream request was accepted. Verify the actual switch state separately.
 
 ## Development
 

@@ -95,7 +95,7 @@ test('music opt-in, dry run, duplicate suppression and no retry on 400', async (
   p.registerWithRouter({ get: (k, h) => (routes[k] = h) })
   p.start()
   const v = { text: 'skip this song', id: 'once' }
-  assert.equal(handlers['voice.command']('', '', v).statusCode, 403)
+  assert.equal(handlers['voice.command']('', '', { ...v, id: 'disabled' }).statusCode, 403)
   p.stop()
   p.start({ music: true, queue: 'demo', legacy: true })
   let posts = 0
@@ -176,4 +176,56 @@ test('unchanged galley circuits and modes retain their independent states', () =
   root.Galley_Lights.switch.state.value = null
   assert.match(interpret(app, 'Is the galley light on?').answer, /unavailable/)
   assert.equal(interpret(app, 'Is the missing circuit on?'), null)
+})
+test('circuit controls require permission, exact resolution and a timed request', async t => {
+  const dir = fs.mkdtempSync('/tmp/voice-')
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  const calls = [], routes = {}
+  let handler
+  const lamp = { switch: { state: { value: false }, brightness: { value: 0 } } }
+  const plugin = require('./')({
+    getDataDirPath: () => dir,
+    registerActionHandler: (c, k, h) => { handler = (v, cb) => h(c, k, v, cb) },
+    getSelfPath: () => ({ Salon_Lights: lamp, Galley_Stove_Light: lamp, modes: { Marina: lamp } }),
+    putSelfPath: async (...args) => {
+      calls.push(args)
+      return { state: 'COMPLETED', statusCode: 200 }
+    },
+  })
+  plugin.registerWithRouter({ get: (k, h) => { routes[k] = h } })
+  plugin.start()
+  const text = 'turn on salon lights'
+  assert.equal(handler(text).statusCode, 403)
+  plugin.stop()
+  plugin.start({ circuits: [{ slug: 'Salon_Lights', enabled: true }, { slug: 'Marina', enabled: true }] })
+  assert.equal(handler('turn on galley light').statusCode, 422)
+  assert.equal(handler('turn on marina').statusCode, 422)
+  assert.equal(handler('dim salon lights to thirty percent').statusCode, 403)
+  assert.equal(handler(text).statusCode, 400)
+  routes['/preview']({ query: { text } }, { json: r => assert.equal(r.value, true) })
+  assert.equal(calls.length, 0)
+  const v = { id: 'new', issuedAt: new Date().toISOString(), text }
+  const reply = await new Promise(resolve => assert.equal(handler(v, resolve).statusCode, 202))
+  assert.equal(reply.statusCode, 200)
+  assert.equal(handler(v).statusCode, 200)
+  assert.deepEqual(calls, [['electrical.czone.Salon_Lights.switch.state', true, undefined, 'signalk-czone']])
+  routes['/history']({}, { json: rows => assert.ok(rows.some(r => r.code === 422)) })
+})
+
+test('music request mapping and spoken percentages', () => {
+  const { interpret } = require('./interpret')
+  const { musicBody, permission } = require('./controls')
+  const ask = s => interpret({ getSelfPath: () => ({}) }, s)
+  for (const [phrase, command] of [
+    ['skip', 'player_queues/next'],
+    ['pause', 'player_queues/pause'],
+    ['resume', 'player_queues/play'],
+    ['previous track', 'player_queues/previous'],
+    ['volume up', 'players/cmd/volume_up'],
+    ['volume down', 'players/cmd/volume_down'],
+  ]) assert.equal(musicBody(ask(phrase), { queue: 'q', player: 'p' }).command, command)
+  const result = ask('set volume to twenty five percent')
+  assert.ok(permission(result, {}))
+  assert.deepEqual(musicBody(result, { queue: 'q', player: 'p' }).args, { player_id: 'p', volume_level: 25 })
+  assert.equal(ask('volume 101'), null)
 })

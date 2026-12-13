@@ -31,6 +31,8 @@ function render() {
           ' (reported)',
       )
       append(row, 'b', r.text)
+      if (r.kind === 'rejected')
+        append(row, 'button', 'Try in preview').onclick = () => preview(r.text)
       append(row, 'div', r.answer)
       append(
         row,
@@ -57,6 +59,7 @@ function render() {
           ' · ' +
           (e.timestamp || 'time unknown'),
       )
+      if (e.kind === 'circuit') append(row, 'code', e.slug)
       append(row, 'button', 'Preview status').onclick = () =>
         preview('is the ' + e.name + ' on')
     }

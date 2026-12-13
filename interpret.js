@@ -1,3 +1,4 @@
+const { control } = require('./controls')
 const normalize = (s) =>
   s
     .toLowerCase()
@@ -122,6 +123,8 @@ function equipment(app) {
       if (!leaf) return []
       return [
         {
+          slug,
+          dimmable: Number.isFinite(item?.switch?.brightness?.value),
           name: cleanName(slug),
           kind,
           state: leaf.value,
@@ -149,6 +152,8 @@ function interpret(app, input, aliases = []) {
     )
   )
     return { kind: 'skip', answer: 'Next track' }
+  const action = control(text, () => equipment(app), aliases, normalize)
+  if (action) return action
   if (text === 'test emma')
     return { kind: 'test', answer: 'Voice test. Emma here.' }
   if (

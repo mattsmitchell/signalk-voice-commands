@@ -8,6 +8,9 @@ const done = (statusCode, message) => ({
   message,
 })
 const { normalize, interpret, equipment } = require('./interpret')
+const { permission, musicBody } = require('./controls')
+const isMusic = (row) => row.kind === 'skip' || row.kind === 'music'
+const isAction = (row) => isMusic(row) || row.kind === 'switch'
 const schema = {
   type: 'object',
   properties: {
@@ -26,7 +29,22 @@ const schema = {
       type: 'boolean',
       default: false,
       title:
-        'Allow next track for all permitted PUT clients (requires MA_TOKEN and queue)',
+        'Allow music transport controls for all permitted PUT clients (requires MA_TOKEN and queue)',
+    },
+    volume: { type: 'boolean', default: false, title: 'Allow voice volume changes' },
+    player: { type: 'string', default: '', title: 'Music Assistant player ID for volume (defaults to queue ID)' },
+    circuits: {
+      type: 'array',
+      title: 'Circuits allowed for voice control (copy the exact slug from the CZone tab)',
+      items: {
+        type: 'object',
+        required: ['slug', 'enabled'],
+        properties: {
+          slug: { type: 'string', pattern: '^[a-zA-Z0-9_]+$', title: 'Circuit slug' },
+          enabled: { type: 'boolean', default: false, title: 'Allow on and off' },
+          dim: { type: 'boolean', default: false, title: 'Also allow dimming' },
+        },
+      },
     },
     queue: { type: 'string', title: 'Music Assistant queue ID', default: '' },
     aliases: {
@@ -75,6 +93,13 @@ module.exports = (app) => {
   const canSkip = () => musicStatus() === 'ready'
   const utterance = (text) => interpret(app, text, options.aliases || [])
   async function dispatch(row, generation) {
+    if (row.kind === 'switch') {
+      if (!active || generation !== epoch || permission(row, options)) return 'Switch disabled'
+      const target = 'electrical.czone.' + row.slug + '.switch.' + row.field
+      const reply = await app.putSelfPath(target, row.value, undefined, 'signalk-czone')
+      if (reply?.state === 'COMPLETED' && reply.statusCode === 200) return 'Request accepted'
+      return String(reply?.message || 'Switch outcome unconfirmed').slice(0, 200)
+    }
     const base = 'http://127.0.0.1:8770'
     const status = await fetch(base + '/status', {
       signal: AbortSignal.timeout(3000),
@@ -87,16 +112,10 @@ module.exports = (app) => {
       generation !== epoch
     )
       return 'Skipped: busy or unavailable'
-    const music = row.kind === 'skip'
+    const music = isMusic(row)
     const headers = { 'Content-Type': 'application/json' }
     if (music) headers.Authorization = 'Bearer ' + process.env.MA_TOKEN.trim()
-    const body = music
-      ? {
-          command: 'player_queues/next',
-          message_id: row.id,
-          args: { queue_id: options.queue.trim() },
-        }
-      : { text: row.answer }
+    const body = music ? musicBody(row, options) : { text: row.answer }
     const result = await fetch(
       music ? 'http://127.0.0.1:8095/api' : base + '/say',
       {
@@ -135,7 +154,8 @@ module.exports = (app) => {
     if (prior) {
       if (prior.text !== text || prior.claimedDeviceId !== device)
         return done(409, 'ID already used')
-      if (prior.kind === 'skip')
+      if (prior.kind === 'rejected') return done(prior.code, prior.answer)
+      if (isAction(prior))
         return done(
           prior.delivery === 'Request accepted' ? 200 : 409,
           prior.delivery,
@@ -149,11 +169,25 @@ module.exports = (app) => {
         return done(408, 'Expired or invalid timestamp')
     }
     const result = utterance(text)
-    if (!result) return done(422, 'Unknown or ambiguous phrase')
-    const music = result.kind === 'skip'
-    if (music && !canSkip())
-      return done(403, 'Music control disabled or unconfigured')
-    const send = music || (options.speak && result.kind !== 'probe')
+    function reject(code, answer) {
+      const previous = rows
+      const row = { id, claimedDeviceId: device, route, text, at: new Date(now).toISOString(),
+        kind: 'rejected', answer, code, delivery: 'Rejected ' + code }
+      rows = [row, ...rows].slice(0, 256)
+      try { save() } catch {
+        rows = previous
+        return done(503, 'History unavailable')
+      }
+      return done(code, answer)
+    }
+    if (!result) return reject(422, 'Unknown or ambiguous phrase')
+    if (isMusic(result) && !canSkip()) return reject(403, 'Music control disabled or unconfigured')
+    const denied = permission(result, options)
+    if (denied) return reject(403, denied)
+    if (result.kind === 'switch' && (!obj.id || !obj.issuedAt || route !== 'voice.command'))
+      return reject(400, 'Send a timed transaction on voice.command for switching')
+    const action = isAction(result)
+    const send = action || (options.speak && result.kind !== 'probe')
     if (send && (busy || now - last < 2500)) return done(429, 'Busy')
     const row = {
       id,
@@ -188,12 +222,12 @@ module.exports = (app) => {
             } catch {
               app.error('Unable to save outcome')
             }
-          if (music && callback)
+          if (action && callback)
             callback(done(status === 'Request accepted' ? 200 : 502, status))
         })
         .catch(() => app.error('Unable to finish request'))
     }
-    return music
+    return action
       ? { state: 'PENDING', statusCode: 202 }
       : done(200, result.answer)
   }
@@ -238,11 +272,10 @@ module.exports = (app) => {
     )
     router.get('/preview', (req, res) => {
       const s = req.query.text
-      res.json(
-        active && typeof s === 'string' && s.length <= 180
-          ? utterance(s) || {}
-          : {},
-      )
+      const result = active && typeof s === 'string' && s.length <= 180 ? utterance(s) : null
+      if (!result) return res.json({})
+      const disabled = permission(result, options) || (isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
+      res.json({ ...result, answer: result.answer + (disabled ? ' · ' + disabled : '') })
     })
   }
   plugin.stop = () => {
