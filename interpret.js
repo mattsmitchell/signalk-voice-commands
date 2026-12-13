@@ -119,7 +119,7 @@ function equipment(app) {
   function scan(group, kind) {
     return Object.entries(group || {}).flatMap(([slug, item]) => {
       const leaf = item?.switch?.state
-      if (typeof leaf?.value !== 'boolean') return []
+      if (!leaf) return []
       return [
         {
           name: cleanName(slug),
@@ -230,18 +230,11 @@ function interpret(app, input, aliases = []) {
       }
     if (!hits.length) return null
     const e = hits[0]
+    if (typeof e.state !== 'boolean')
+      return { kind: e.kind, answer: e.name + ' status unavailable.' }
     const state = e.state ? 'on' : 'off'
-    const age = Date.now() - Date.parse(e.timestamp)
-    const when =
-      age >= 120000
-        ? Math.floor(age / 60000) + ' minutes ago'
-        : 'at an unknown time'
-    return {
-      kind: e.kind,
-      answer: fresh(e.timestamp)
-        ? e.name + ' is ' + state + '.'
-        : e.name + ' was last reported ' + state + ' ' + when + '.',
-    }
+    const verb = /lights$/i.test(e.name) ? ' are ' : ' is '
+    return { kind: e.kind, answer: e.name + verb + state + '.' }
   }
   let answer = query(app, text)
   if (!answer) return null

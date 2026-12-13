@@ -141,10 +141,7 @@ test('Sugar Shack switches and solar fallback', () => {
       a,
     )
   const q = 'Is the galley light on?'
-  assert.match(
-    ask(q).answer,
-    /Galley Stove Light was last reported off 15 minutes ago/,
-  )
+  assert.equal(ask(q).answer, 'Galley Stove Light is off.')
   root.Galley_Sink_Lights = light
   assert.equal(ask(q).kind, 'clarification')
   assert.equal(ask('turn on the galley light'), null)
@@ -157,4 +154,26 @@ test('Sugar Shack switches and solar fallback', () => {
   assert.match(ask('solar status').answer, /57 watts from 3/)
   solar.a = { power: leaf(9) }
   assert.match(ask('solar status').answer, /9 watts from 1/)
+})
+test('unchanged galley circuits and modes retain their independent states', () => {
+  const { interpret } = require('./interpret')
+  const device = (value) => ({
+    switch: { state: { value, timestamp: '2020-01-01T00:00:00Z' } },
+  })
+  const root = {
+    Galley_Lights: device(false),
+    Galley_Stove_Light: device(true),
+    modes: { Sailing: device(true) },
+  }
+  const app = { getSelfPath: () => root }
+  for (const text of ['Are the galley lights on?', 'Is the galley light on?'])
+    assert.equal(interpret(app, text).answer, 'Galley Lights are off.')
+  assert.equal(
+    interpret(app, 'Is the galley stove light on?').answer,
+    'Galley Stove Light is on.',
+  )
+  assert.equal(interpret(app, 'Is sailing active?').answer, 'Sailing is on.')
+  root.Galley_Lights.switch.state.value = null
+  assert.match(interpret(app, 'Is the galley light on?').answer, /unavailable/)
+  assert.equal(interpret(app, 'Is the missing circuit on?'), null)
 })

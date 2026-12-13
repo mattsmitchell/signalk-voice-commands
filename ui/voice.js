@@ -53,7 +53,7 @@ function render() {
         'small',
         e.kind +
           ' · last reported ' +
-          (e.state ? 'on' : 'off') +
+          (typeof e.state === 'boolean' ? (e.state ? 'on' : 'off') : 'unknown') +
           ' · ' +
           (e.timestamp || 'time unknown'),
       )
