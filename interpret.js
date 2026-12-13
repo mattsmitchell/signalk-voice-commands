@@ -137,7 +137,7 @@ function equipment(app) {
     a.name.localeCompare(b.name),
   )
 }
-function interpret(app, input, aliases = []) {
+function interpret(app, input, aliases = [], modes = []) {
   const original = normalize(input)
   const targets = new Set(
     aliases
@@ -152,7 +152,7 @@ function interpret(app, input, aliases = []) {
     )
   )
     return { kind: 'skip', answer: 'Next track' }
-  const action = control(text, () => equipment(app), aliases, normalize)
+  const action = control(text, () => equipment(app), aliases, normalize, modes)
   if (action) return action
   if (text === 'test emma')
     return { kind: 'test', answer: 'Voice test. Emma here.' }

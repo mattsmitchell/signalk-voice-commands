@@ -10,7 +10,13 @@ const done = (statusCode, message) => ({
 const { normalize, interpret, equipment } = require('./interpret')
 const { permission, musicBody } = require('./controls')
 const isMusic = (row) => row.kind === 'skip' || row.kind === 'music'
-const isAction = (row) => isMusic(row) || row.kind === 'switch'
+const isCzoneAction = (row) =>
+  row.kind === 'switch' || row.kind === 'mode-action'
+const isAction = (row) => isMusic(row) || isCzoneAction(row)
+const missingCircuit = (text) =>
+  /^(?:dim|set|turn on) to /.test(normalize(text))
+    ? 'Name the circuit, for example: dim the salon lights to 50 percent.'
+    : ''
 const schema = {
   type: 'object',
   properties: {
@@ -31,18 +37,52 @@ const schema = {
       title:
         'Allow music transport controls for all permitted PUT clients (requires MA_TOKEN and queue)',
     },
-    volume: { type: 'boolean', default: false, title: 'Allow voice volume changes' },
-    player: { type: 'string', default: '', title: 'Music Assistant player ID for volume (defaults to queue ID)' },
+    volume: {
+      type: 'boolean',
+      default: false,
+      title: 'Allow voice volume changes',
+    },
+    player: {
+      type: 'string',
+      default: '',
+      title: 'Music Assistant player ID for volume (defaults to queue ID)',
+    },
     circuits: {
       type: 'array',
-      title: 'Circuits allowed for voice control (copy the exact slug from the CZone tab)',
+      title:
+        'Circuits allowed for voice control (copy the exact slug from the CZone tab)',
       items: {
         type: 'object',
         required: ['slug', 'enabled'],
         properties: {
-          slug: { type: 'string', pattern: '^[a-zA-Z0-9_]+$', title: 'Circuit slug' },
-          enabled: { type: 'boolean', default: false, title: 'Allow on and off' },
+          slug: {
+            type: 'string',
+            pattern: '^[a-zA-Z0-9_]+$',
+            title: 'Circuit slug',
+          },
+          enabled: {
+            type: 'boolean',
+            default: false,
+            title: 'Allow on and off',
+          },
           dim: { type: 'boolean', default: false, title: 'Also allow dimming' },
+        },
+      },
+    },
+    modes: {
+      type: 'array',
+      title: 'Modes allowed for voice activation',
+      items: {
+        type: 'object',
+        required: ['slug', 'enabled'],
+        properties: {
+          slug: { type: 'string', title: 'Mode slug' },
+          name: { type: 'string', title: 'Mode name' },
+          enabled: {
+            type: 'boolean',
+            default: false,
+            title: 'Allow voice activation',
+          },
         },
       },
     },
@@ -91,14 +131,28 @@ module.exports = (app) => {
           ? 'missing MA_TOKEN'
           : 'ready'
   const canSkip = () => musicStatus() === 'ready'
-  const utterance = (text) => interpret(app, text, options.aliases || [])
+  const utterance = (text) =>
+    interpret(app, text, options.aliases || [], options.modes || [])
   async function dispatch(row, generation) {
-    if (row.kind === 'switch') {
-      if (!active || generation !== epoch || permission(row, options)) return 'Switch disabled'
-      const target = 'electrical.czone.' + row.slug + '.switch.' + row.field
-      const reply = await app.putSelfPath(target, row.value, undefined, 'signalk-czone')
-      if (reply?.state === 'COMPLETED' && reply.statusCode === 200) return 'Request accepted'
-      return String(reply?.message || 'Switch outcome unconfirmed').slice(0, 200)
+    if (isCzoneAction(row)) {
+      if (!active || generation !== epoch || permission(row, options))
+        return 'Switch disabled'
+      const mode = row.kind === 'mode-action'
+      const target = mode
+        ? 'electrical.czone.mode.active'
+        : 'electrical.czone.' + row.slug + '.switch.' + row.field
+      const reply = await app.putSelfPath(
+        target,
+        mode ? row.slug : row.value,
+        undefined,
+        'signalk-czone',
+      )
+      if (reply?.state === 'COMPLETED' && reply.statusCode === 200)
+        return 'Request accepted'
+      return String(reply?.message || 'Switch outcome unconfirmed').slice(
+        0,
+        200,
+      )
     }
     const base = 'http://127.0.0.1:8770'
     const status = await fetch(base + '/status', {
@@ -171,21 +225,40 @@ module.exports = (app) => {
     const result = utterance(text)
     function reject(code, answer) {
       const previous = rows
-      const row = { id, claimedDeviceId: device, route, text, at: new Date(now).toISOString(),
-        kind: 'rejected', answer, code, delivery: 'Rejected ' + code }
+      const row = {
+        id,
+        claimedDeviceId: device,
+        route,
+        text,
+        at: new Date(now).toISOString(),
+        kind: 'rejected',
+        answer,
+        code,
+        delivery: 'Rejected ' + code,
+      }
       rows = [row, ...rows].slice(0, 256)
-      try { save() } catch {
+      try {
+        save()
+      } catch {
         rows = previous
         return done(503, 'History unavailable')
       }
       return done(code, answer)
     }
-    if (!result) return reject(422, 'Unknown or ambiguous phrase')
-    if (isMusic(result) && !canSkip()) return reject(403, 'Music control disabled or unconfigured')
+    if (!result)
+      return reject(422, missingCircuit(text) || 'Unknown or ambiguous phrase')
+    if (isMusic(result) && !canSkip())
+      return reject(403, 'Music control disabled or unconfigured')
     const denied = permission(result, options)
     if (denied) return reject(403, denied)
-    if (result.kind === 'switch' && (!obj.id || !obj.issuedAt || route !== 'voice.command'))
-      return reject(400, 'Send a timed transaction on voice.command for switching')
+    if (
+      isCzoneAction(result) &&
+      (!obj.id || !obj.issuedAt || route !== 'voice.command')
+    )
+      return reject(
+        400,
+        'Send a timed transaction on voice.command for CZone control',
+      )
     const action = isAction(result)
     const send = action || (options.speak && result.kind !== 'probe')
     if (send && (busy || now - last < 2500)) return done(429, 'Busy')
@@ -272,10 +345,19 @@ module.exports = (app) => {
     )
     router.get('/preview', (req, res) => {
       const s = req.query.text
-      const result = active && typeof s === 'string' && s.length <= 180 ? utterance(s) : null
-      if (!result) return res.json({})
-      const disabled = permission(result, options) || (isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
-      res.json({ ...result, answer: result.answer + (disabled ? ' · ' + disabled : '') })
+      const result =
+        active && typeof s === 'string' && s.length <= 180 ? utterance(s) : null
+      if (!result)
+        return res.json({
+          answer: typeof s === 'string' ? missingCircuit(s) : '',
+        })
+      const disabled =
+        permission(result, options) ||
+        (isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
+      res.json({
+        ...result,
+        answer: result.answer + (disabled ? ' · ' + disabled : ''),
+      })
     })
   }
   plugin.stop = () => {

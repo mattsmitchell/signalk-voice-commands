@@ -95,7 +95,10 @@ test('music opt-in, dry run, duplicate suppression and no retry on 400', async (
   p.registerWithRouter({ get: (k, h) => (routes[k] = h) })
   p.start()
   const v = { text: 'skip this song', id: 'once' }
-  assert.equal(handlers['voice.command']('', '', { ...v, id: 'disabled' }).statusCode, 403)
+  assert.equal(
+    handlers['voice.command']('', '', { ...v, id: 'disabled' }).statusCode,
+    403,
+  )
   p.stop()
   p.start({ music: true, queue: 'demo', legacy: true })
   let posts = 0
@@ -177,45 +180,76 @@ test('unchanged galley circuits and modes retain their independent states', () =
   assert.match(interpret(app, 'Is the galley light on?').answer, /unavailable/)
   assert.equal(interpret(app, 'Is the missing circuit on?'), null)
 })
-test('circuit controls require permission, exact resolution and a timed request', async t => {
+test('circuit controls require permission, exact resolution and a timed request', async (t) => {
   const dir = fs.mkdtempSync('/tmp/voice-')
   t.after(() => fs.rmSync(dir, { recursive: true }))
-  const calls = [], routes = {}
+  const calls = [],
+    routes = {}
   let handler
   const lamp = { switch: { state: { value: false }, brightness: { value: 0 } } }
   const plugin = require('./')({
     getDataDirPath: () => dir,
-    registerActionHandler: (c, k, h) => { handler = (v, cb) => h(c, k, v, cb) },
-    getSelfPath: () => ({ Salon_Lights: lamp, Galley_Stove_Light: lamp, modes: { Marina: lamp } }),
+    registerActionHandler: (c, k, h) => {
+      handler = (v, cb) => h(c, k, v, cb)
+    },
+    getSelfPath: () => ({
+      Salon_Lights: lamp,
+      Galley_Stove_Light: lamp,
+      modes: { Marina: lamp },
+    }),
     putSelfPath: async (...args) => {
       calls.push(args)
       return { state: 'COMPLETED', statusCode: 200 }
     },
   })
-  plugin.registerWithRouter({ get: (k, h) => { routes[k] = h } })
+  plugin.registerWithRouter({
+    get: (k, h) => {
+      routes[k] = h
+    },
+  })
   plugin.start()
   const text = 'turn on salon lights'
   assert.equal(handler(text).statusCode, 403)
   plugin.stop()
-  plugin.start({ circuits: [{ slug: 'Salon_Lights', enabled: true }, { slug: 'Marina', enabled: true }] })
+  plugin.start({
+    circuits: [
+      { slug: 'Salon_Lights', enabled: true },
+      { slug: 'Marina', enabled: true },
+    ],
+  })
   assert.equal(handler('turn on galley light').statusCode, 422)
   assert.equal(handler('turn on marina').statusCode, 422)
   assert.equal(handler('dim salon lights to thirty percent').statusCode, 403)
   assert.equal(handler(text).statusCode, 400)
-  routes['/preview']({ query: { text } }, { json: r => assert.equal(r.value, true) })
+  routes['/preview'](
+    { query: { text } },
+    { json: (r) => assert.equal(r.value, true) },
+  )
   assert.equal(calls.length, 0)
   const v = { id: 'new', issuedAt: new Date().toISOString(), text }
-  const reply = await new Promise(resolve => assert.equal(handler(v, resolve).statusCode, 202))
+  const reply = await new Promise((resolve) =>
+    assert.equal(handler(v, resolve).statusCode, 202),
+  )
   assert.equal(reply.statusCode, 200)
   assert.equal(handler(v).statusCode, 200)
-  assert.deepEqual(calls, [['electrical.czone.Salon_Lights.switch.state', true, undefined, 'signalk-czone']])
-  routes['/history']({}, { json: rows => assert.ok(rows.some(r => r.code === 422)) })
+  assert.deepEqual(calls, [
+    [
+      'electrical.czone.Salon_Lights.switch.state',
+      true,
+      undefined,
+      'signalk-czone',
+    ],
+  ])
+  routes['/history'](
+    {},
+    { json: (rows) => assert.ok(rows.some((r) => r.code === 422)) },
+  )
 })
 
 test('music request mapping and spoken percentages', () => {
   const { interpret } = require('./interpret')
   const { musicBody, permission } = require('./controls')
-  const ask = s => interpret({ getSelfPath: () => ({}) }, s)
+  const ask = (s) => interpret({ getSelfPath: () => ({}) }, s)
   for (const [phrase, command] of [
     ['skip', 'player_queues/next'],
     ['pause', 'player_queues/pause'],
@@ -223,9 +257,73 @@ test('music request mapping and spoken percentages', () => {
     ['previous track', 'player_queues/previous'],
     ['volume up', 'players/cmd/volume_up'],
     ['volume down', 'players/cmd/volume_down'],
-  ]) assert.equal(musicBody(ask(phrase), { queue: 'q', player: 'p' }).command, command)
+  ])
+    assert.equal(
+      musicBody(ask(phrase), { queue: 'q', player: 'p' }).command,
+      command,
+    )
   const result = ask('set volume to twenty five percent')
   assert.ok(permission(result, {}))
-  assert.deepEqual(musicBody(result, { queue: 'q', player: 'p' }).args, { player_id: 'p', volume_level: 25 })
+  assert.deepEqual(musicBody(result, { queue: 'q', player: 'p' }).args, {
+    player_id: 'p',
+    volume_level: 25,
+  })
   assert.equal(ask('volume 101'), null)
+})
+
+test('dimming accepts named percentage requests without inheriting a circuit', () => {
+  const { interpret } = require('./interpret')
+  const app = {
+    getSelfPath: () => ({
+      Salon_Lights: {
+        switch: { state: { value: false }, brightness: { value: 0 } },
+      },
+    }),
+  }
+  for (const phrase of [
+    'dim salon lights to 50%',
+    'turn on salon lights to 50%',
+    'turn the salon lights on to fifty percent',
+    'set the salon lights to 50 %',
+  ]) {
+    const action = interpret(app, phrase)
+    assert.equal(action.field, 'brightness')
+    assert.equal(action.value, 0.5)
+  }
+  assert.equal(interpret(app, 'dim to 50%'), null)
+  assert.equal(interpret(app, 'turn on to 50%'), null)
+})
+
+test('mode activation uses its own permission and the CZone mode handler', async (t) => {
+  const dir = fs.mkdtempSync('/tmp/voice-')
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  let handle
+  const calls = []
+  const plugin = require('./')({
+    getDataDirPath: () => dir,
+    getSelfPath: () => ({}),
+    registerActionHandler: (ctx, route, h) => {
+      handle = (v, cb) => h(ctx, route, v, cb)
+    },
+    putSelfPath: async (...args) => {
+      calls.push(args)
+      return { state: 'COMPLETED', statusCode: 200 }
+    },
+  })
+  const mode = { slug: 'Marina', name: 'Marina' }
+  const text = 'activate marina mode'
+  plugin.start({ modes: [{ ...mode, enabled: false }] })
+  assert.equal(handle(text).statusCode, 403)
+  assert.equal(calls.length, 0)
+  plugin.stop()
+  plugin.start({ modes: [{ ...mode, enabled: true }] })
+  assert.equal(handle(text).statusCode, 400)
+  const value = { id: 'marina-test', text, issuedAt: new Date().toISOString() }
+  const response = await new Promise((resolve) =>
+    assert.equal(handle(value, resolve).statusCode, 202),
+  )
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(calls, [
+    ['electrical.czone.mode.active', 'Marina', undefined, 'signalk-czone'],
+  ])
 })

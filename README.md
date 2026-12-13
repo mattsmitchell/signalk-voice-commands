@@ -1,6 +1,6 @@
 # Signal K Voice Commands
 
-0.3.0 • onboard preview for Node.js 22 or newer. No runtime dependencies.
+0.3.1 • onboard preview for Node.js 22 or newer. No runtime dependencies.
 
 The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. CZone switching is disabled until individual circuits are enabled.
 
@@ -56,8 +56,9 @@ Any client permitted to write the path can trigger enabled commands without armi
 
 Music supports skip, previous track, pause and resume. Enable voice volume separately for volume up, volume down and requests like “set volume to twenty five percent”. Set the Music Assistant player ID if it differs from the queue ID.
 
-In Signal K plugin configuration, add each permitted circuit using the exact slug displayed in the Voice Commands CZone tab. Enable on/off and optionally dimming for that circuit. Voice writes use the CZone plugin's own handlers and permissions, including its read/write and confirmation settings. Use exact circuit names or an explicitly configured alias. Switches require a recent timestamp and transaction ID on voice.command. Modes and inputs remain read-only. A completed action indicates the downstream request was accepted. Verify the actual switch state separately.
+Open the Voice Commands CZone tab and use the prefilled checkboxes to allow on/off and optional dimming per circuit. Filter the list by name and save the permissions. Use a named circuit in dimming requests, such as “turn the salon lights on to fifty percent”. Voice writes use the CZone plugin's own handlers and permissions, including its read/write and confirmation settings. Use exact circuit names or an explicitly configured alias. Switches require a recent timestamp and transaction ID on voice.command. Enable each permitted mode separately in the Modes list. “Activate marina mode” requests a CZone mode change. Inputs remain read-only. A completed action indicates the downstream request was accepted. Verify the actual switch state separately.
 
 ## Development
 
 Run `npm test` for simulated Signal K and playback tests. Run `npm pack` to create a local installation archive. This preview is not published to npm.
+

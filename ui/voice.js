@@ -46,23 +46,10 @@ function render() {
       append(d, 'summary', 'Transaction')
       append(d, 'div', r.id + ' · ' + (r.route || 'voice.command'))
     }
-  if (page === 'CZone')
-    for (const e of state.devices) {
-      const row = append(list, 'article', '')
-      append(row, 'b', e.name)
-      append(
-        row,
-        'small',
-        e.kind +
-          ' · last reported ' +
-          (typeof e.state === 'boolean' ? (e.state ? 'on' : 'off') : 'unknown') +
-          ' · ' +
-          (e.timestamp || 'time unknown'),
-      )
-      if (e.kind === 'circuit') append(row, 'code', e.slug)
-      append(row, 'button', 'Preview status').onclick = () =>
-        preview('is the ' + e.name + ' on')
-    }
+  if (page === 'CZone') {
+    renderPermissions(list)
+    return
+  }
   if (page === 'Aliases')
     for (const a of state.aliases)
       append(list, 'article', a.phrase + ' → ' + a.command)
@@ -77,6 +64,175 @@ function render() {
       }[page],
     )
 }
+async function renderPermissions(list) {
+  const view = append(list, 'div', '')
+  const message = append(view, 'p', 'Loading CZone permissions…')
+  try {
+    const [saved, catalog] = await Promise.all([
+      get('config'),
+      get('../signalk-czone/circuits'),
+    ])
+    if (!Array.isArray(catalog.circuits) || !Array.isArray(catalog.modes))
+      throw Error('CZone catalogue unavailable')
+    if (!view.isConnected) return
+    const config = saved.configuration || {}
+    const circuitEdits = new Map()
+    const modeEdits = new Map()
+    message.textContent =
+      'Choose which circuits and modes can be controlled by voice.'
+    const save = append(view, 'button', 'Save permissions')
+    save.disabled = true
+    const status = append(view, 'p', '')
+    status.setAttribute('role', 'status')
+    const search = append(view, 'input', '')
+    search.type = 'search'
+    search.placeholder = 'Filter circuits or modes'
+    search.setAttribute('aria-label', search.placeholder)
+    const rows = []
+    function checkbox(row, title, checked) {
+      const label = append(row, 'label', '')
+      const input = append(label, 'input', '')
+      input.type = 'checkbox'
+      input.checked = checked
+      append(label, 'span', ' ' + title)
+      return input
+    }
+    function rowFor(item) {
+      const row = append(view, 'article', '')
+      const name = item.name || item.slug
+      append(row, 'b', name)
+      rows.push({ row, text: (name + ' ' + item.slug).toLowerCase() })
+      return row
+    }
+    const sorted = (items) =>
+      items
+        .filter((item) => typeof item.slug === 'string' && item.slug)
+        .sort((a, b) => (a.name || a.slug).localeCompare(b.name || b.slug))
+    const modeList = sorted(catalog.modes)
+    append(view, 'h2', 'Modes')
+    if (!modeList.length) append(view, 'p', 'No CZone modes found.')
+    for (const mode of modeList) {
+      const row = rowFor(mode)
+      const entries = (config.modes || []).filter(
+        (item) => item.slug === mode.slug,
+      )
+      const allowed = checkbox(
+        row,
+        'Allow activation',
+        entries.length === 1 && entries[0].enabled === true,
+      )
+      allowed.onchange = () => {
+        modeEdits.set(mode.slug, {
+          slug: mode.slug,
+          name: mode.name || mode.slug,
+          enabled: allowed.checked,
+        })
+        save.disabled = false
+      }
+    }
+    const circuits = sorted(catalog.circuits)
+    append(view, 'h2', 'Circuits')
+    if (!circuits.length) append(view, 'p', 'No CZone circuits found.')
+    for (const circuit of circuits) {
+      const row = rowFor(circuit)
+      const entries = (config.circuits || []).filter(
+        (item) => item.slug === circuit.slug,
+      )
+      const enabled = entries.length === 1 && entries[0].enabled === true
+      const onOff = checkbox(row, 'Allow on and off', enabled)
+      const dim = circuit.capabilities?.dimmer
+        ? checkbox(
+            row,
+            'Also allow dimming',
+            enabled && entries[0].dim === true,
+          )
+        : null
+      function record() {
+        if (dim) {
+          dim.disabled = !onOff.checked
+          if (dim.disabled) dim.checked = false
+        }
+        circuitEdits.set(circuit.slug, {
+          slug: circuit.slug,
+          enabled: onOff.checked,
+          dim: !!dim?.checked,
+        })
+        save.disabled = false
+      }
+      if (dim) {
+        dim.disabled = !enabled
+        dim.onchange = record
+      }
+      onOff.onchange = record
+      const device = state.devices.find(
+        (item) => item.kind === 'circuit' && item.slug === circuit.slug,
+      )
+      if (device)
+        append(row, 'button', 'Preview status').onclick = () =>
+          preview('is the ' + device.name + ' on')
+    }
+    search.oninput = () => {
+      const query = search.value.trim().toLowerCase()
+      for (const item of rows) item.row.hidden = !item.text.includes(query)
+    }
+    save.onclick = async () => {
+      save.disabled = true
+      status.textContent = 'Saving…'
+      const inputs = [...view.querySelectorAll('input[type=checkbox]:enabled')]
+      for (const input of inputs) input.disabled = true
+      try {
+        const current = await get('config')
+        const configuration = current.configuration || {}
+        for (const [key, edits] of [
+          ['circuits', circuitEdits],
+          ['modes', modeEdits],
+        ]) {
+          if (!edits.size) continue
+          const changed = [...edits.keys()].some((slug) => {
+            const entries = (value) =>
+              (value || []).filter((item) => item.slug === slug)
+            return (
+              JSON.stringify(entries(configuration[key])) !==
+              JSON.stringify(entries(config[key]))
+            )
+          })
+          if (changed)
+            throw Error(
+              'Permissions changed in another tab. Refresh before saving.',
+            )
+          configuration[key] = [
+            ...(configuration[key] || []).filter(
+              (item) => !edits.has(item.slug),
+            ),
+            ...edits.values(),
+          ]
+        }
+        const response = await fetch('../config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...current, configuration }),
+          redirect: 'error',
+        })
+        if (!response.ok) throw Error('HTTP ' + response.status)
+        for (const key of ['circuits', 'modes'])
+          config[key] = configuration[key]
+        circuitEdits.clear()
+        modeEdits.clear()
+        status.textContent =
+          'Permissions saved. Signal K is reloading the plugin.'
+      } catch (error) {
+        save.disabled = false
+        status.textContent = 'Could not save permissions. ' + error.message
+      } finally {
+        for (const input of inputs) input.disabled = false
+      }
+    }
+  } catch (error) {
+    message.textContent =
+      'Could not load CZone permissions. Sign in as a Signal K administrator and check that CZone is running.'
+  }
+}
+
 async function load() {
   try {
     state = await get('overview')
@@ -125,4 +281,6 @@ document.querySelectorAll('nav button').forEach(
     }),
 )
 load()
-window.addEventListener('focus', load)
+window.addEventListener('focus', () => {
+  if (page !== 'CZone') load()
+})
