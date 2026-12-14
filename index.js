@@ -10,6 +10,54 @@ const done = (statusCode, message) => ({
 })
 const { normalize, interpret, equipment } = require('./interpret')
 const { permission, musicBody } = require('./controls')
+// Read-only stereo queries; never resolve these into transport actions.
+function musicQuestion(text) {
+  const match = text.replace(/\bhis\b/g, 'is').match(
+    /^(what song is playing|what(?:'s| is) playing|what(?:'s| is) this song called|who sings this song|what artist is this|what album is this|what is the music volume|is music playing)(?: on (.+))?$/
+  )
+  if (!match) return null
+  const phrase = match[1]
+  return { kind: 'music-reading', playerName: match[2] || '',
+    field: phrase.startsWith('who') || phrase.includes('artist') ? 'artist'
+      : phrase.includes('album') ? 'album' : phrase.includes('volume') ? 'volume'
+      : phrase === 'is music playing' ? 'state' : 'track',
+    answer: 'Looking up Music Assistant.' }
+}
+async function musicReading(row, options) {
+  const token = process.env.MA_TOKEN?.trim()
+  if (!token) return 'Music Assistant token is not configured.'
+  try {
+    const response = await fetch('http://127.0.0.1:8095/api', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: 'players/all', message_id: randomUUID() }),
+    })
+    if (!response.ok) throw Error('Music Assistant HTTP error')
+    const data = await response.json()
+    const players = Array.isArray(data) ? data : data.result
+    if (!Array.isArray(players)) throw Error('Invalid player response')
+    const name = row.playerName || options.musicPlayerName?.trim()
+    const matches = name
+      ? players.filter(p => [p.name, p.display_name].some(n => typeof n === 'string' && n.toLowerCase() === name.toLowerCase()))
+      : players.filter(p => p.available && (p.playback_state || p.state) === 'playing')
+    if (matches.length > 1) return 'Which music player? ' + matches.map(p => p.name).join(', ') + '?'
+    if (!matches.length) return name ? 'Music player ' + name + ' was not found.' : 'No music player is currently playing.'
+    const p = matches[0]
+    if (!p.available) return p.name + ' is unavailable.'
+    const state = p.playback_state || p.state
+    if (row.field === 'volume') return Number.isFinite(p.volume_level) ? 'The volume on ' + p.name + ' is ' + p.volume_level + ' percent.' : 'Music volume is unavailable.'
+    if (row.field === 'state') return state === 'playing' ? 'Music is playing on ' + p.name + '.' : state === 'paused' ? 'Music is paused on ' + p.name + '.' : 'Music is not playing on ' + p.name + '.'
+    if (state !== 'playing' && state !== 'paused') return 'Nothing is currently playing on ' + p.name + '.'
+    const media = p.current_media || {}
+    const title = media.title, artist = media.artist
+    if (row.field === 'artist') return artist ? artist + '.' : 'The artist is unavailable.'
+    if (row.field === 'album') return media.album ? media.album + '.' : 'The album is unavailable.'
+    if (!title) return 'Track information is unavailable on ' + p.name + '.'
+    return title + (artist ? ' by ' + artist : '') + (state === 'paused' ? ' is paused.' : '.')
+  } catch {
+    return 'I cannot reach Music Assistant right now.'
+  }
+}
 const isMusic = (row) => row.kind === 'skip' || row.kind === 'music'
 const isCzoneAction = (row) =>
   row.kind === 'switch' || row.kind === 'mode-action'
@@ -47,6 +95,11 @@ const schema = {
       default: false,
       title:
         'Allow music transport controls for all permitted PUT clients (requires MA_TOKEN and queue)',
+    },
+    musicPlayerName: {
+      type: 'string',
+      default: '',
+      title: 'Default Music Assistant player name for music questions',
     },
     volume: {
       type: 'boolean',
@@ -149,6 +202,7 @@ module.exports = (app) => {
           : 'ready'
   const canSkip = () => musicStatus() === 'ready'
   const utterance = (text) =>
+    musicQuestion(normalize(text)) ||
     interpret(app, text, options.aliases || [], options.modes || [], options)
   async function dispatch(row, generation) {
     if (isCzoneAction(row)) {
@@ -225,6 +279,8 @@ module.exports = (app) => {
     if (prior) {
       if (prior.text !== text || prior.claimedDeviceId !== device)
         return done(409, 'ID already used')
+      if (prior.kind === 'music-reading' && prior.lookupPending)
+        return done(409, 'Music lookup already in progress')
       if (prior.kind === 'rejected') return done(prior.code, prior.answer)
       if (isAction(prior))
         return done(
@@ -296,6 +352,31 @@ module.exports = (app) => {
       rows = before
       return done(503, 'History unavailable')
     }
+    if (result.kind === 'music-reading') {
+      row.lookupPending = true
+      const gen = epoch
+      if (send) { busy = true; last = now }
+      musicReading(row, options).then(async answer => {
+        row.answer = answer
+        delete row.lookupPending
+        row.delivery = send ? 'Pending' : 'Off'
+        if (!active || gen !== epoch) {
+          if (callback) callback(done(503, 'Plugin restarted'))
+          return
+        }
+        try { save() } catch { app.error('Unable to save music reading') }
+        if (callback) callback(done(200, answer))
+        if (send) {
+          try { row.delivery = await dispatch(row, gen) }
+          catch { row.delivery = 'Uncertain, no retry' }
+          finally { busy = false }
+          if (active && gen === epoch) {
+            try { save() } catch { app.error('Unable to save outcome') }
+          }
+        }
+      }).catch(() => { if (gen === epoch && send) busy = false })
+      return { state: 'PENDING', statusCode: 202 }
+    }
     if (send) {
       busy = true
       last = now
@@ -329,6 +410,7 @@ module.exports = (app) => {
     rows = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
     if (!Array.isArray(rows)) throw Error('Invalid history')
     for (const r of rows) {
+      if (r.lookupPending) { delete r.lookupPending; r.answer = 'Music lookup interrupted by restart.' }
       r.delivery ??= r.audio || 'Off'
       if (r.delivery === 'Pending') r.delivery = 'Uncertain after restart'
     }
@@ -375,7 +457,7 @@ module.exports = (app) => {
         ),
       }),
     )
-    router.get('/preview', (req, res) => {
+    router.get('/preview', async (req, res) => {
       const s = req.query.text
       const result =
         active && typeof s === 'string' && s.length <= 180 ? utterance(s) : null
@@ -389,6 +471,8 @@ module.exports = (app) => {
                   : '')
               : '',
         })
+      if (result.kind === 'music-reading')
+        return res.json({ ...result, answer: await musicReading(result, options) })
       const disabled =
         permission(result, options) ||
         (isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
@@ -403,6 +487,7 @@ module.exports = (app) => {
   }
   plugin.stop = () => {
     active = false
+    busy = false
     epoch++
   }
   return plugin
