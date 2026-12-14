@@ -432,32 +432,68 @@ test('compound questions respect instrument permissions and distinct energy unit
 
 test('question prefixes resolve known readings only and keep the depth reference', () => {
   const { interpret } = require('./interpret')
-  const app = { getSelfPath: path => path === 'environment.depth.belowTransducer'
-    ? { value: 2.4, timestamp: new Date().toISOString() } : undefined }
+  const app = {
+    getSelfPath: (path) =>
+      path === 'environment.depth.belowTransducer'
+        ? { value: 2.4, timestamp: new Date().toISOString() }
+        : undefined,
+  }
   const depth = interpret(app, 'water depth')
   assert.match(depth.answer, /below transducer 2.4/)
-  for (const phrase of ['what is the water depth?', "what's our depth", 'tell me the current water depth'])
+  for (const phrase of [
+    'what is the water depth?',
+    "what's our depth",
+    'tell me the current water depth',
+  ])
     assert.deepEqual(interpret(app, phrase), depth)
   assert.equal(interpret(app, 'what is the skip'), null)
   assert.equal(interpret(app, 'what is the depth below keel'), null)
 })
 
-
 test('wind questions distinguish north references and relative angles', () => {
   const { interpret } = require('./interpret')
   const { permission } = require('./controls')
-  const data = { directionTrue: 270, directionMagnetic: 250, angleApparent: -35 }
-  const app = { getSelfPath: path => ({
-    value: data[path.split('.').pop()] * Math.PI / 180,
-    timestamp: new Date().toISOString()
-  }) }
-  const ask = text => interpret(app, text)
+  const data = {
+    directionTrue: 270,
+    directionMagnetic: 250,
+    angleApparent: -35,
+  }
+  const app = {
+    getSelfPath: (path) => ({
+      value: (data[path.split('.').pop()] * Math.PI) / 180,
+      timestamp: new Date().toISOString(),
+    }),
+  }
+  const ask = (text) => interpret(app, text)
   const wind = ask('what is the wind direction?')
   assert.equal(wind.answer, 'Wind from 270 degrees true.')
-  assert.ok(permission(wind,{actions:{'environment.wind.directionTrue':false}}))
-  assert.match(ask("what's the magnetic wind direction").answer,/250 degrees magnetic/)
-  assert.match(ask('what is the apparent wind direction').answer,/35 degrees to port/)
-  assert.match(ask('wind direction and water depth').answer,/270 degrees true/)
+  assert.ok(
+    permission(wind, { actions: { 'environment.wind.directionTrue': false } }),
+  )
+  assert.match(
+    ask("what's the magnetic wind direction").answer,
+    /250 degrees magnetic/,
+  )
+  assert.match(
+    ask('what is the apparent wind direction').answer,
+    /35 degrees to port/,
+  )
+  assert.match(ask('wind direction and water depth').answer, /270 degrees true/)
   delete data.directionTrue
-  assert.match(ask('wind direction').answer,/unavailable/)
+  assert.match(ask('wind direction').answer, /unavailable/)
+})
+
+test('switch and dim accept only the final light/lights variation', () => {
+  const { interpret } = require('./interpret')
+  const lamp = { switch: { state: { value: false }, brightness: { value: 0 } } }
+  const tree = { Galley_Lights: lamp, Galley_Stove_Light: lamp }
+  const ask = (text) => interpret({ getSelfPath: () => tree }, text)
+  assert.equal(ask('turn on the galley light').slug, 'Galley_Lights')
+  assert.equal(ask('dim galley light to 50%').slug, 'Galley_Lights')
+  assert.equal(ask('turn off galley stove lights').slug, 'Galley_Stove_Light')
+  tree.Galley_Light = lamp
+  assert.equal(ask('turn on galley light').slug, 'Galley_Light')
+  delete tree.Galley_Light
+  delete tree.Galley_Lights
+  assert.equal(ask('turn on galley light'), null)
 })

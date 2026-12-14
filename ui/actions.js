@@ -48,3 +48,4 @@ function discover(devices, catalog, config) {
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 if (typeof module !== 'undefined') module.exports = { discover, musicActions }
+if (typeof window !== 'undefined') window.signalkVoiceDiscovery = { discover, musicActions }

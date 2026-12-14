@@ -82,7 +82,15 @@ function control(text, equipment, aliases, normalize, modes = []) {
   )
   if (names.size > 1) return null
   const target = [...names][0] ?? name
-  const hits = equipment().filter((e) => normalize(e.name) === target)
+  const devices = equipment()
+  let hits = devices.filter((e) => normalize(e.name) === target)
+  // Only vary a final light/lights. Never drop a qualifier like "stove".
+  if (!hits.length && !names.size && /\blights?$/.test(target)) {
+    const alternate = target.endsWith('lights')
+      ? target.slice(0, -1)
+      : target + 's'
+    hits = devices.filter((e) => normalize(e.name) === alternate)
+  }
   if (hits.length !== 1) return null
   const circuit = hits[0]
   if (
