@@ -65,7 +65,11 @@ const vocabulary = new Map(
   ),
 )
 function canonical(text) {
-  return vocabulary.get(text) || text
+  const subject = text.replace(
+    /^(?:what is|what['’]?s|tell me) (?:the |our )?(?:current )?/,
+    '',
+  )
+  return vocabulary.get(text) || vocabulary.get(subject) || text
 }
 function suggest(text) {
   if (

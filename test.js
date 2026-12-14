@@ -429,3 +429,15 @@ test('compound questions respect instrument permissions and distinct energy unit
   )
   assert.match(ask('power consumption').answer, /unavailable/)
 })
+
+test('question prefixes resolve known readings only and keep the depth reference', () => {
+  const { interpret } = require('./interpret')
+  const app = { getSelfPath: path => path === 'environment.depth.belowTransducer'
+    ? { value: 2.4, timestamp: new Date().toISOString() } : undefined }
+  const depth = interpret(app, 'water depth')
+  assert.match(depth.answer, /below transducer 2.4/)
+  for (const phrase of ['what is the water depth?', "what's our depth", 'tell me the current water depth'])
+    assert.deepEqual(interpret(app, phrase), depth)
+  assert.equal(interpret(app, 'what is the skip'), null)
+  assert.equal(interpret(app, 'what is the depth below keel'), null)
+})
