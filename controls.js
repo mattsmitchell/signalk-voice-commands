@@ -1,13 +1,16 @@
+function volumePattern(direction, synonym) {
+  const target = '(?:the )?(?:music|stereo|volume)'
+  return new RegExp(
+    `^(?:volume ${direction}|${synonym}|turn (?:${direction} ${target}|${target} ${direction}))$`,
+  )
+}
+
 const music = [
   [/^pause(?: (?:the )?music)?$/, 'pause', 'Pause music'],
   [/^(?:resume|play)(?: (?:the )?music)?$/, 'play', 'Resume music'],
   [/^previous (?:song|track)$/, 'previous', 'Previous track'],
-  [/^(?:volume up|louder|turn (?:the )?volume up)$/, 'volume_up', 'Volume up'],
-  [
-    /^(?:volume down|quieter|turn (?:the )?volume down)$/,
-    'volume_down',
-    'Volume down',
-  ],
+  [volumePattern('up', 'louder'), 'volume_up', 'Volume up'],
+  [volumePattern('down', 'quieter'), 'volume_down', 'Volume down'],
 ]
 function percent(text) {
   if (/^(?:100|[1-9]?\d)$/.test(text)) return Number(text)

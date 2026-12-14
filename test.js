@@ -517,3 +517,26 @@ test('lower and Vosk dim correction preserve circuit and dimming permissions', (
   for (const phrase of ['damn salon lights', 'damn salon lights to fifty', 'damn stereo to fifty percent', 'damn salon lights to 101%'])
     assert.equal(interpret(app, phrase), null)
 })
+
+test('volume commands accept both word orders and stay separate from switching', () => {
+  const { interpret } = require('./interpret')
+  const app = { getSelfPath: () => ({ Stereo: { switch: { state: { value: false } } } }) }
+  const ask = (phrase) => interpret(app, phrase)
+  for (const direction of ['up', 'down']) {
+    for (const target of ['music', 'stereo', 'volume']) {
+      for (const article of ['', 'the ']) {
+        for (const phrase of [
+          `turn ${direction} ${article}${target}`,
+          `turn ${article}${target} ${direction}`,
+        ]) {
+          assert.equal(ask(phrase)?.op, `volume_${direction}`, phrase)
+        }
+      }
+    }
+  }
+  assert.equal(ask('turn up the music and lights'), null)
+  const power = ask('turn on the stereo')
+  assert.equal(power.kind, 'switch')
+  assert.equal(power.slug, 'Stereo')
+  assert.equal(power.value, true)
+})
