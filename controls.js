@@ -51,23 +51,26 @@ function control(text, equipment, aliases, normalize, modes = []) {
   const mode =
     text.match(
       /^(?:activate|engage|set) (?:the )?(?:czone )?mode (?:to )?(.+)$/,
-    ) || text.match(/^(?:activate|engage) (?:the )?(.+?) mode$/)
+    ) || text.match(/^(?:activate|engage) (?:the )?(.+?)(?: mode)?$/)
   if (mode) {
-    const name = normalize(mode[1].replace(/[_-]+/g, ' '))
-    const matches = modes.filter(
-      (m) =>
-        normalize(m.slug.replace(/[_-]+/g, ' ')) === name ||
-        (typeof m.name === 'string' && normalize(m.name) === name),
-    )
-    if (matches.length === 1) {
-      const entry = matches[0]
-      return {
-        kind: 'mode-action',
-        slug: entry.slug,
-        answer: 'Activate ' + (entry.name || entry.slug) + ' mode',
-      }
+    // Compare spoken and joined names, preserving the original CZone slug.
+    const key = (name) => normalize(name.replace(/[_-]+/g, ' ')).replace(/ /g, '')
+    const wanted = key(mode[1])
+    if (!wanted) return null
+    const candidates = new Set()
+    for (const m of [...modes, ...equipment().filter((d) => d.kind === 'mode')]) {
+      if (typeof m.slug !== 'string' || !m.slug) continue
+      if (key(m.slug) === wanted || (typeof m.name === 'string' && key(m.name) === wanted))
+        candidates.add(m.slug)
     }
-    return null
+    if (candidates.size !== 1) return null
+    const [slug] = candidates
+    const saved = modes.filter((m) => m.slug === slug)
+    if (saved.length > 1) return null
+    const label = (saved[0]?.name || slug)
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+    return { kind: 'mode-action', slug, answer: 'Activate ' + label + ' mode' }
   }
 
   if (/^(?:dim|set|turn on) to /.test(text)) return null

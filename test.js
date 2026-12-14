@@ -540,3 +540,26 @@ test('volume commands accept both word orders and stay separate from switching',
   assert.equal(power.slug, 'Stereo')
   assert.equal(power.value, true)
 })
+
+test('Day Cruising accepts spoken and joined names and retains explicit grants', () => {
+  const { interpret } = require('./interpret')
+  const { permission } = require('./controls')
+  const lamp = { switch: { state: { value: false } } }
+  const app = { getSelfPath: () => ({ modes: { dayCruising: lamp } }) }
+  const modes = [{ slug: 'dayCruising', name: 'Day Cruising', enabled: true }]
+  const ask = (text, entries = modes) => interpret(app, text, [], entries)
+  for (const phrase of [
+    'activate day cruising', 'activate dayCruising mode', 'engage day cruising mode',
+    'set mode to day cruising', 'activate day cruising mode',
+  ]) {
+    const result = ask(phrase)
+    assert.equal(result.kind, 'mode-action')
+    assert.equal(result.slug, 'dayCruising')
+    assert.equal(permission(result, { modes }), '')
+  }
+  const discovered = ask('activate day cruising', [])
+  assert.match(permission(discovered, {}), /disabled/)
+  assert.equal(ask('activate day cruising', [{ slug: 'Day_Cruising' }]), null)
+  for (const text of ['active day cruising mode', 'engage they cruising', 'activate day'])
+    assert.equal(ask(text), null)
+})
