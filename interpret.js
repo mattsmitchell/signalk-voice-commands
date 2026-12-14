@@ -174,7 +174,7 @@ function interpret(app, input, aliases = []) {
         : 'Solar readings unavailable or stale.',
     }
   }
-  const target = text.match(/^(?:is|his|are) (?:the )?(.+?) (?:on|off|active)$/)
+  const target = text.match(/^(?:is|are) (?:the )?(.+?) (?:on|off|active)$/)
   if (target) {
     const hits = equipment(app).filter((e) => normalize(e.name) === target[1])
     if (hits.length !== 1) return null
