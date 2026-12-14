@@ -1,6 +1,6 @@
 # Signal K Voice Commands
 
-0.3.1 • onboard preview for Node.js 22 or newer. No runtime dependencies.
+0.3.2 • onboard preview for Node.js 22 or newer. No runtime dependencies.
 
 The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. CZone switching is disabled until individual circuits are enabled.
 
@@ -56,9 +56,14 @@ Any client permitted to write the path can trigger enabled commands without armi
 
 Music supports skip, previous track, pause and resume. Enable voice volume separately for volume up, volume down and requests like “set volume to twenty five percent”. Set the Music Assistant player ID if it differs from the queue ID.
 
-Open the Voice Commands CZone tab and use the prefilled checkboxes to allow on/off and optional dimming per circuit. Filter the list by name and save the permissions. Use a named circuit in dimming requests, such as “turn the salon lights on to fifty percent”. Voice writes use the CZone plugin's own handlers and permissions, including its read/write and confirmation settings. Use exact circuit names or an explicitly configured alias. Switches require a recent timestamp and transaction ID on voice.command. Enable each permitted mode separately in the Modes list. “Activate marina mode” requests a CZone mode change. Inputs remain read-only. A completed action indicates the downstream request was accepted. Verify the actual switch state separately.
+Open Voice permissions from the plugin settings or the Permissions link on the console and use the prefilled checkboxes to allow on/off and optional dimming per circuit. Filter the list by name and save the permissions. Use a named circuit in dimming requests, such as “turn the salon lights on to fifty percent”. Voice writes use the CZone plugin's own handlers and permissions, including its read/write and confirmation settings. Use exact circuit names or an explicitly configured alias. Switches require a recent timestamp and transaction ID on voice.command. Enable each permitted mode separately in the Modes list. “Activate marina mode” requests a CZone mode change. Inputs remain read-only. A completed action indicates the downstream request was accepted. Verify the actual switch state separately.
 
 ## Development
 
 Run `npm test` for simulated Signal K and playback tests. Run `npm pack` to create a local installation archive. This preview is not published to npm.
 
+The permissions editor at `/plugins/signalk-voice-commands/ui/permissions.html` combines the CZone catalogue with known CZone switch states. Refresh available actions to rescan without losing unsaved changes. Bulk operations affect visible rows in one category. Dimming requires individual selection. Missing devices retain their settings. Music and volume master switches still apply. Instrument permissions apply to the supported questions, including aliases. Future circuit providers need their own stable identity and verified write route.
+
+Preview checks a phrase. Execute sends a live authenticated request using your browser session. History refreshes every five seconds while visible.
+
+For repeat updates with a trusted GitHub source archive, install the included helper once with `install -m 755 update-voice /usr/local/bin/update-voice` from the plugin directory and run `update-voice /tmp/filename.tar.gz` as root. This installation layout assumes Signal K runs as root under systemd.

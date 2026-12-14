@@ -15,7 +15,7 @@
     <p id="status" role="status">Checking plugin…</p>
     <section>
       <h2>Try a phrase</h2>
-      <p>Preview only. No playback or equipment changes.</p>
+      <p>Preview checks the phrase. Execute sends a live command.</p>
       <form>
         <input
           id="phrase"
@@ -23,19 +23,24 @@
           required
           aria-label="Command"
           placeholder="How are the batteries?"
-        /><button>Preview</button>
+        /><button type="submit">Preview</button
+        ><button type="button" id="execute">Execute</button>
       </form>
       <output aria-live="polite"></output>
       <div id="quick"></div>
     </section>
     <nav>
       <button data-page="History">History</button
-      ><button data-page="CZone">CZone</button
+      ><a href="permissions.html">Permissions</a
       ><button data-page="Aliases">Aliases</button>
     </nav>
     <div id="list"></div>
     <footer>
-      <a href="/admin/#/serverConfiguration/plugins/signalk-voice-commands" style="color:inherit">Open Signal K configuration for Voice Commands</a>
+      <a
+        href="/admin/#/serverConfiguration/plugins/signalk-voice-commands"
+        style="color: inherit"
+        >Open Signal K configuration for Voice Commands</a
+      >
     </footer>
   </main>
   <script src="voice.js"></script>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voice permissions · Signal K</title
+  ><link rel="stylesheet" href="voice.css" />
+  <main id="permissions">
+    <header>
+      <strong>SIGNAL K / VOICE</strong><a href="index.html">Command console</a>
+    </header>
+    <h1>Voice permissions</h1>
+    <p>
+      Changes affect everyone allowed to submit voice commands. A mode can
+      operate several circuits at once.
+    </p>
+    <div class="tools">
+      <input
+        type="search"
+        id="filter"
+        placeholder="Search names or paths"
+        aria-label="Filter actions"
+      /><button id="refresh">Refresh available actions</button
+      ><button id="save" disabled>Save permissions</button>
+    </div>
+    <p id="message" role="status">Loading…</p>
+    <nav>
+      <button id="expand">Expand all</button
+      ><button id="collapse">Collapse all</button>
+    </nav>
+    <div id="groups"></div>
+    <footer>
+      <a href="/admin/#/serverConfiguration/plugins/signalk-voice-commands"
+        >Signal K plugin configuration</a
+      >
+    </footer>
+  </main>
+  <script src="actions.js"></script>
+  <script src="permissions.js"></script>
+</html>

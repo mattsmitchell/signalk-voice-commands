@@ -245,10 +245,14 @@ function interpret(app, input, aliases = [], modes = []) {
   if (!answer) return null
   if (/batteries|battery status/.test(text))
     answer += ' ' + query(app, 'battery current')
-  return { kind: text === 'probe' ? 'probe' : 'reading', answer }
+  const instrument = measures.find(([pattern]) => pattern.test(text))?.[2]
+  return { kind: text === 'probe' ? 'probe' : 'reading', answer, instrument }
 }
 function fresh(t) {
   const age = Date.now() - Date.parse(t)
   return age >= -5000 && age <= 120000
 }
-module.exports = { normalize, interpret, equipment }
+const instruments = measures
+  .slice(3)
+  .map(([, name, detail]) => ({ id: detail, name, detail }))
+module.exports = { normalize, interpret, equipment, instruments }

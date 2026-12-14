@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+archive=${1:?Supply a downloaded signalk-voice-commands .tar.gz archive}
+plugin=/root/.signalk/node_modules/signalk-voice-commands
+[[ -f "$archive" && -f "$plugin/package.json" ]] || { echo "Missing archive or installed plugin: $archive / $plugin" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+tar -xzf "$archive" --no-same-owner -C "$work" --strip-components=1
+(
+ cd "$work"
+ node -e "const p=require('./package.json'); if(p.name!=='signalk-voice-commands')throw Error('Unexpected package');console.log(p.name,p.version)"
+ node --test
+)
+backup=$(mktemp -d /root/signalk-voice-commands.backup-XXXXXXXX)
+cp -a "$plugin/." "$backup/"
+echo "Backup saved at $backup"
+cp -a "$work/." "$plugin/"
+systemctl restart signalk
+systemctl is-active signalk
+node -p "require('$plugin/package.json').version"

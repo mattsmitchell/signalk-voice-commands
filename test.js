@@ -327,3 +327,47 @@ test('mode activation uses its own permission and the CZone mode handler', async
     ['electrical.czone.mode.active', 'Marina', undefined, 'signalk-czone'],
   ])
 })
+
+test('discovery merges duplicates, retains unavailable grants and keeps mode identity separate', () => {
+  const { discover } = require('./ui/actions')
+  const devices = [
+    { kind: 'circuit', name: 'Salon', slug: 'Salon', state: true },
+  ]
+  const catalog = {
+    circuits: [
+      { slug: 'Salon', name: 'Salon', capabilities: { dimmer: true } },
+    ],
+    modes: [{ slug: 'Salon', name: 'Salon' }],
+  }
+  const config = { circuits: [{ slug: 'Offline', enabled: true }] }
+  const result = discover(devices, catalog, config)
+  assert.equal(result.length, 3)
+  assert.equal(
+    result.find((d) => d.kind === 'circuit' && d.slug === 'Salon').dimmable,
+    true,
+  )
+  assert.equal(result.find((d) => d.slug === 'Offline').available, false)
+  assert.equal(discover(devices, null, config).length, 2)
+  assert.equal(config.circuits.length, 1)
+})
+test('independent music and instrument denials and percentage variants', () => {
+  const { permission } = require('./controls')
+  const { interpret } = require('./interpret')
+  const app = {
+    getSelfPath: () => ({
+      Salon_Lights: {
+        switch: { state: { value: true }, brightness: { value: 1 } },
+      },
+    }),
+  }
+  for (const phrase of [
+    'turn on salon lights at fifty percent',
+    'turn salon lights down to 50 percent',
+    'set salon lights at 50%',
+  ])
+    assert.equal(interpret(app, phrase).value, 0.5)
+  const opts = { actions: { next: false, 'navigation.headingTrue': false } }
+  assert.ok(permission(interpret(app, 'skip'), opts))
+  assert.ok(permission(interpret(app, 'heading'), opts))
+  assert.equal(permission(interpret(app, 'previous track'), opts), '')
+})

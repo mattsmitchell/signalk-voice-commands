@@ -69,7 +69,7 @@ function control(text, equipment, aliases, normalize, modes = []) {
 
   if (/^(?:dim|set|turn on) to /.test(text)) return null
   const dim = text.match(
-    /^(?:dim|set|turn(?: on)?) (?:the )?(.+?) (?:on )?to (.+?)(?: percent|\s*%)?$/,
+    /^(?:dim|set|turn(?: on)?) (?:the )?(.+?) (?:(?:on|down|up) )?(?:at|to) (.+?)(?: percent|\s*%)?$/,
   )
   const before = text.match(/^(?:turn|switch) (on|off) (?:the )?(.+)$/)
   const after = text.match(/^(?:turn|switch) (?:the )?(.+) (on|off)$/)
@@ -107,6 +107,9 @@ function control(text, equipment, aliases, normalize, modes = []) {
 }
 
 function permission(result, options) {
+  const op = result.kind === 'skip' ? 'next' : result.op || result.instrument
+  if (op && options.actions?.[op] === false)
+    return 'Voice command disabled for ' + op
   if (result.kind === 'switch') {
     const entries = (options.circuits || []).filter(
       (c) => c.slug === result.slug,

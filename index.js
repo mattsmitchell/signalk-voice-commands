@@ -18,6 +18,8 @@ const missingCircuit = (text) =>
     ? 'Name the circuit, for example: dim the salon lights to 50 percent.'
     : ''
 const schema = {
+  description:
+    '[Open voice permissions](/plugins/signalk-voice-commands/ui/permissions.html) to discover circuits, modes, music and instruments. Save general settings before opening.',
   type: 'object',
   properties: {
     speak: {
@@ -47,10 +49,10 @@ const schema = {
       default: '',
       title: 'Music Assistant player ID for volume (defaults to queue ID)',
     },
+    actions: { type: 'object', additionalProperties: { type: 'boolean' } },
     circuits: {
       type: 'array',
-      title:
-        'Circuits allowed for voice control (copy the exact slug from the CZone tab)',
+      title: 'Circuits allowed for voice control (manage in Voice permissions)',
       items: {
         type: 'object',
         required: ['slug', 'enabled'],
@@ -114,6 +116,12 @@ module.exports = (app) => {
     name: 'Voice Commands',
     description: 'Spoken questions and optional next-track control',
     schema,
+    uiSchema: {
+      'ui:options': { enableMarkdownInDescription: true },
+      circuits: { 'ui:classNames': 'd-none' },
+      modes: { 'ui:classNames': 'd-none' },
+      actions: { 'ui:classNames': 'd-none' },
+    },
   }
   function save() {
     fs.writeFileSync(file + '.tmp', JSON.stringify(rows), {
@@ -326,7 +334,14 @@ module.exports = (app) => {
       )
   }
   plugin.registerWithRouter = (router) => {
-    for (const file of ['index.html', 'voice.css', 'voice.js'])
+    for (const file of [
+      'index.html',
+      'voice.css',
+      'voice.js',
+      'permissions.html',
+      'permissions.js',
+      'actions.js',
+    ])
       router.get('/ui/' + file, (_req, res) =>
         res.sendFile(path.join(__dirname, 'ui', file)),
       )
@@ -334,6 +349,11 @@ module.exports = (app) => {
     router.get('/overview', (_req, res) =>
       res.json({
         active,
+        version: require('./package.json').version,
+        instruments: require('./interpret').instruments.map((item) => ({
+          ...item,
+          available: app.getSelfPath(item.detail)?.value != null,
+        })),
         speak: !!options.speak,
         legacy: !!options.legacy,
         music: canSkip(),
@@ -356,7 +376,9 @@ module.exports = (app) => {
         (isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
       res.json({
         ...result,
-        answer: result.answer + (disabled ? ' · ' + disabled : ''),
+        answer:
+          (result.instrument && disabled ? '' : result.answer) +
+          (disabled ? ' · ' + disabled : ''),
       })
     })
   }
