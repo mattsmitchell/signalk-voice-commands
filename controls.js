@@ -107,6 +107,8 @@ function control(text, equipment, aliases, normalize, modes = []) {
 }
 
 function permission(result, options) {
+  if (result.instruments?.some((id) => options.actions?.[id] === false))
+    return 'One or more requested readings are disabled'
   const op = result.kind === 'skip' ? 'next' : result.op || result.instrument
   if (op && options.actions?.[op] === false)
     return 'Voice command disabled for ' + op

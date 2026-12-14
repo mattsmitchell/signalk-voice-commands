@@ -1,3 +1,4 @@
+const { canonical, special, questions } = require('./questions')
 const { control } = require('./controls')
 const normalize = (s) =>
   s
@@ -137,7 +138,7 @@ function equipment(app) {
     a.name.localeCompare(b.name),
   )
 }
-function interpret(app, input, aliases = [], modes = []) {
+function interpret(app, input, aliases = [], modes = [], options = {}) {
   const original = normalize(input)
   const targets = new Set(
     aliases
@@ -145,7 +146,30 @@ function interpret(app, input, aliases = [], modes = []) {
       .map((x) => normalize(x.command)),
   )
   if (targets.size > 1) return null
-  const text = targets.size ? [...targets][0] : original
+  const text = canonical(targets.size ? [...targets][0] : original)
+  const parts =
+    text === 'power summary'
+      ? ['battery status', 'solar production']
+      : text.split(' and ').map(canonical)
+  if (
+    parts.length > 1 &&
+    parts.length <= 3 &&
+    parts.every((part) => questions.some(([key]) => part === key))
+  ) {
+    const results = [...new Set(parts)].map((part) =>
+      interpret(app, part, [], [], options),
+    )
+    if (results.some((r) => !r)) return null
+    return {
+      kind: 'summary',
+      answer: results.map((r) => r.answer).join(' '),
+      instruments: results
+        .flatMap((r) => r.instruments || [r.instrument])
+        .filter(Boolean),
+    }
+  }
+  const answerText = special(app, text, options, equipment)
+  if (answerText) return { kind: 'reading', answer: answerText }
   if (
     /^(?:next (?:song|track)|skip(?: (?:this|the))?(?: song| track)?)$/.test(
       text,

@@ -173,3 +173,7 @@ form {
   background: #ffc476;
   color: #092235;
 }
+dialog {background:#102a3e;color:#eaf3fa;border:1px solid #355169;border-radius:14px;width:min(95vw,460px);padding:24px}
+dialog::backdrop {background:#020c17ba}
+dialog select {width:100%;background:#071724;color:inherit;padding:12px;font:inherit;margin-bottom:12px}
+dialog button {margin-right:10px}

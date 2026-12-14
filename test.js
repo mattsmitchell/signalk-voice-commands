@@ -371,3 +371,61 @@ test('independent music and instrument denials and percentage variants', () => {
   assert.ok(permission(interpret(app, 'heading'), opts))
   assert.equal(permission(interpret(app, 'previous track'), opts), '')
 })
+test('suggestions require approval and cannot operate equipment', () => {
+  const { suggest } = require('./questions')
+  const { interpret } = require('./interpret')
+  const text = 'how much so are we making'
+  const app = { getSelfPath: () => ({}) }
+  assert.equal(suggest(text), 'solar production')
+  assert.equal(interpret(app, text), null)
+  assert.equal(
+    interpret(app, text, [{ phrase: text, command: suggest(text) }]).kind,
+    'solar',
+  )
+  for (const phrase of [
+    'turn on salon light',
+    'skip this son',
+    'how much solar are we making today',
+    'how much solar are we not making',
+  ]) {
+    assert.equal(suggest(phrase), null)
+  }
+})
+test('compound questions respect instrument permissions and distinct energy units', () => {
+  const { interpret } = require('./interpret'),
+    { permission } = require('./controls')
+  const leaf = (value) => ({ value, timestamp: new Date().toISOString() })
+  const data = {
+    'electrical.czone': {
+      Salon_Lights: { switch: { state: leaf(true) } },
+      Stereo: { switch: { state: leaf(true) } },
+    },
+    'electrical.solar': { port: { power: leaf(820) } },
+    'electrical.batteries.0.current': leaf(-4),
+    'electrical.batteries.0.capacity.stateOfCharge': leaf(0.83),
+    daily: leaf(2.25),
+  }
+  const app = { getSelfPath: (path) => data[path] }
+  const ask = (text, options) => interpret(app, text, [], [], options)
+  assert.match(
+    ask('how are we doing on power').answer,
+    /83 percent.*Discharging.*820 watts/,
+  )
+  assert.match(ask('which lights are still on').answer, /Salon Lights/)
+  assert.doesNotMatch(ask('which lights are on').answer, /Stereo/)
+  assert.equal(ask('battery status and turn on salon lights'), null)
+  assert.ok(
+    permission(ask('heading and water depth'), {
+      actions: { 'navigation.headingTrue': false },
+    }),
+  )
+  assert.match(
+    ask('how much solar have we generated today').answer,
+    /unavailable/,
+  )
+  assert.match(
+    ask('solar today', { todayKwhPath: 'daily' }).answer,
+    /2.25 kilowatt hours/,
+  )
+  assert.match(ask('power consumption').answer, /unavailable/)
+})

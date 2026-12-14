@@ -1,4 +1,5 @@
 'use strict'
+const { questions, suggest } = require('./questions')
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -22,6 +23,15 @@ const schema = {
     '[Open voice permissions](/plugins/signalk-voice-commands/ui/permissions.html) to discover circuits, modes, music and instruments. Save general settings before opening.',
   type: 'object',
   properties: {
+    consumptionWattsPath: {
+      type: 'string',
+      title: 'Optional total consumption path in watts (vessel-relative)',
+    },
+    todayKwhPath: {
+      type: 'string',
+      title:
+        'Optional solar energy generated today path in kWh (vessel-relative)',
+    },
     speak: {
       type: 'boolean',
       default: false,
@@ -140,7 +150,7 @@ module.exports = (app) => {
           : 'ready'
   const canSkip = () => musicStatus() === 'ready'
   const utterance = (text) =>
-    interpret(app, text, options.aliases || [], options.modes || [])
+    interpret(app, text, options.aliases || [], options.modes || [], options)
   async function dispatch(row, generation) {
     if (isCzoneAction(row)) {
       if (!active || generation !== epoch || permission(row, options))
@@ -349,6 +359,7 @@ module.exports = (app) => {
     router.get('/overview', (_req, res) =>
       res.json({
         active,
+        questions: questions.map(([key]) => key),
         version: require('./package.json').version,
         instruments: require('./interpret').instruments.map((item) => ({
           ...item,
@@ -360,7 +371,9 @@ module.exports = (app) => {
         musicStatus: musicStatus(),
         devices: active ? equipment(app) : [],
         aliases: options.aliases || [],
-        rows,
+        rows: rows.map((row) =>
+          row.code === 422 ? { ...row, suggestion: suggest(row.text) } : row,
+        ),
       }),
     )
     router.get('/preview', (req, res) => {
@@ -369,7 +382,13 @@ module.exports = (app) => {
         active && typeof s === 'string' && s.length <= 180 ? utterance(s) : null
       if (!result)
         return res.json({
-          answer: typeof s === 'string' ? missingCircuit(s) : '',
+          answer:
+            typeof s === 'string' && s.length <= 180
+              ? missingCircuit(s) ||
+                (suggest(normalize(s))
+                  ? 'Did you mean ' + suggest(normalize(s)) + '?'
+                  : '')
+              : '',
         })
       const disabled =
         permission(result, options) ||
@@ -377,8 +396,9 @@ module.exports = (app) => {
       res.json({
         ...result,
         answer:
-          (result.instrument && disabled ? '' : result.answer) +
-          (disabled ? ' · ' + disabled : ''),
+          ((result.instrument || result.instruments) && disabled
+            ? ''
+            : result.answer) + (disabled ? ' · ' + disabled : ''),
       })
     })
   }

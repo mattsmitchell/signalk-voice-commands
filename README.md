@@ -1,6 +1,6 @@
 # Signal K Voice Commands
 
-0.3.2 • onboard preview for Node.js 22 or newer. No runtime dependencies.
+0.3.3 • onboard preview for Node.js 22 or newer. No runtime dependencies.
 
 The plugin interprets PUT requests on `voice.command`. It reads live Signal K values, discovers CZone circuit and mode status, and can speak answers or advance a Music Assistant queue. No subscription replay, cloud service, LLM or microphone required. CZone switching is disabled until individual circuits are enabled.
 
@@ -67,3 +67,9 @@ The permissions editor at `/plugins/signalk-voice-commands/ui/permissions.html` 
 Preview checks a phrase. Execute sends a live authenticated request using your browser session. History refreshes every five seconds while visible.
 
 For repeat updates with a trusted GitHub source archive, install the included helper once with `install -m 755 update-voice /usr/local/bin/update-voice` from the plugin directory and run `update-voice /tmp/filename.tar.gz` as root. This installation layout assumes Signal K runs as root under systemd.
+
+### Teaching question aliases
+
+Open History after a 422 response and select Create alias. Choose a read-only question and save. Suggestions are advisory and never trigger an action. Saving reloads this plugin. The original rejection remains in history.
+
+Try “how are we doing on power”, “which lights are still on” or “heading and water depth”. Join up to three supported question names with “and”. Light status uses the last reported states of CZone circuits whose names contain light or lights. House battery current indicates net charging or discharge. Total consumption requires a recent aggregate watt reading, and daily solar energy requires a recent daily kWh counter that resets on the boat's day boundary. Configure these optional vessel-relative paths in plugin settings.
