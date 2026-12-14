@@ -250,7 +250,7 @@ function interpret(app, input, aliases = [], modes = [], options = {}) {
         : 'Solar readings unavailable or stale.',
     }
   }
-  const target = text.match(/^(?:is|are) (?:the )?(.+?) (?:on|off|active)$/)
+  const target = text.match(/^(?:is|his|are) (?:the )?(.+?) (?:on|off|active)$/)
   if (target) {
     const names = new Set(
       aliases
