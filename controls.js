@@ -68,8 +68,12 @@ function control(text, equipment, aliases, normalize, modes = []) {
   }
 
   if (/^(?:dim|set|turn on) to /.test(text)) return null
-  const dim = text.match(
-    /^(?:dim|set|turn(?: on)?) (?:the )?(.+?) (?:(?:on|down|up) )?(?:at|to) (.+?)(?: percent|\s*%)?$/,
+  // Vosk sometimes transcribes "dim" as "damn". Require a named light and units.
+  const misheardDim = text.match(
+    /^damn (?:the )?(.+? lights?) to (.+?)(?: percent|\s*%)$/,
+  )
+  const dim = misheardDim || text.match(
+    /^(?:dim|lower|set|turn(?: on)?) (?:the )?(.+?) (?:(?:on|down|up) )?(?:at|to) (.+?)(?: percent|\s*%)?$/,
   )
   const before = text.match(/^(?:turn|switch) (on|off) (?:the )?(.+)$/)
   const after = text.match(/^(?:turn|switch) (?:the )?(.+) (on|off)$/)
@@ -99,6 +103,7 @@ function control(text, equipment, aliases, normalize, modes = []) {
     typeof circuit.state !== 'boolean'
   )
     return null
+  if (misheardDim && !/\blights?$/.test(normalize(circuit.name))) return null
   const level = dim ? percent(dim[2]) : null
   if (dim && (level === null || !circuit.dimmable)) return null
   const value = dim ? level / 100 : (before?.[1] ?? after[2]) === 'on'

@@ -497,3 +497,23 @@ test('switch and dim accept only the final light/lights variation', () => {
   delete tree.Galley_Lights
   assert.equal(ask('turn on galley light'), null)
 })
+
+test('lower and Vosk dim correction preserve circuit and dimming permissions', () => {
+  const { interpret } = require('./interpret')
+  const { permission } = require('./controls')
+  const lamp = { switch: { state: { value: true }, brightness: { value: 1 } } }
+  const app = { getSelfPath: () => ({ Salon_Lights: lamp, Stereo: lamp }) }
+  for (const phrase of [
+    'lower salon lights to fifty percent',
+    'damn salon lights to fifty percent',
+    'damn the salon light to 50%',
+  ]) {
+    const result = interpret(app, phrase)
+    assert.equal(result.slug, 'Salon_Lights')
+    assert.equal(result.field, 'brightness')
+    assert.equal(result.value, 0.5)
+    assert.match(permission(result, { circuits: [{ slug: 'Salon_Lights', enabled: true }] }), /dimming disabled/)
+  }
+  for (const phrase of ['damn salon lights', 'damn salon lights to fifty', 'damn stereo to fifty percent', 'damn salon lights to 101%'])
+    assert.equal(interpret(app, phrase), null)
+})
