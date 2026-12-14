@@ -50,6 +50,30 @@ const measures = [
     'knots',
   ],
   [
+    /^(?:true )?wind direction$/,
+    'Wind from',
+    'environment.wind.directionTrue',
+    180 / Math.PI,
+    0,
+    'degrees true',
+  ],
+  [
+    /^magnetic wind direction$/,
+    'Wind from',
+    'environment.wind.directionMagnetic',
+    180 / Math.PI,
+    0,
+    'degrees magnetic',
+  ],
+  [
+    /^apparent wind (?:angle|direction)$/,
+    'Apparent wind',
+    'environment.wind.angleApparent',
+    180 / Math.PI,
+    0,
+    'relative',
+  ],
+  [
     /^(?:apparent wind speed)$/,
     'Apparent wind speed',
     'environment.wind.speedApparent',
@@ -106,7 +130,14 @@ function query(app, text) {
     return label + ' unavailable or stale.'
   let x = value * factor
   if (unit === 'degrees Celsius') x -= 273.15
-  if (unit === 'degrees true') x = ((Math.round(x) % 360) + 360) % 360
+  if (unit === 'relative') {
+    const angle = ((Math.round(x) % 360) + 360) % 360
+    if (angle === 0) return 'Apparent wind from directly ahead.'
+    if (angle === 180) return 'Apparent wind from directly astern.'
+    return 'Apparent wind from ' + Math.min(angle, 360 - angle) +
+      ' degrees to ' + (angle < 180 ? 'starboard.' : 'port.')
+  }
+  if (unit === 'degrees true' || unit === 'degrees magnetic') x = ((Math.round(x) % 360) + 360) % 360
   if (unit === 'amps')
     return x > 0.05
       ? 'Charging at ' + x.toFixed(1) + ' amps.'
@@ -280,3 +311,4 @@ const instruments = measures
   .slice(3)
   .map(([, name, detail]) => ({ id: detail, name, detail }))
 module.exports = { normalize, interpret, equipment, instruments }
+

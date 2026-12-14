@@ -146,25 +146,46 @@ button:disabled {
   max-height: 46vh;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: #526e83 #102a3e;
+  padding: 0 14px 8px 4px;
 }
-.scroll article:not([hidden]),
+.scroll article:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px 80px;
+  gap: 14px;
+  align-items: center;
+  padding: 13px 12px;
+}
+.scroll article:hover, .scroll article:focus-within {
+  background: #16374e;
+}
+.scroll small { margin-top: 2px; }
+.scroll input {
+  width: 21px;
+  height: 21px;
+  margin: 0;
+  flex: none;
+  accent-color: #65ebca;
+}
 .scroll label {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
-}
-.scroll article div {
-  flex: 1 1 180px;
-}
-.scroll input {
-  width: 21px;
-  height: 21px;
-  accent-color: #65ebca;
-}
-.scroll label {
-  min-width: 94px;
+  min-height: 44px;
   cursor: pointer;
+}
+.scroll label:has(:disabled) { opacity: .56; }
+@media (max-width: 620px) {
+  .scroll article:not([hidden]) {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    padding-inline: 4px;
+  }
+  .scroll article > div { grid-column: 1 / -1; }
+  .scroll { padding-inline: 0 6px; }
+  #groups details { padding: 12px; }
+  .tools { position: static; }
 }
 form {
   flex-wrap: wrap;
@@ -177,3 +198,4 @@ dialog {background:#102a3e;color:#eaf3fa;border:1px solid #355169;border-radius:
 dialog::backdrop {background:#020c17ba}
 dialog select {width:100%;background:#071724;color:inherit;padding:12px;font:inherit;margin-bottom:12px}
 dialog button {margin-right:10px}
+

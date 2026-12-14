@@ -53,6 +53,9 @@ const questions = [
   ],
   ['wind speed', 'true wind speed'],
   ['apparent wind speed'],
+  ['wind direction', 'true wind direction', 'where is the wind coming from', 'which direction is the wind coming from', 'what direction is the wind coming from'],
+  ['magnetic wind direction'],
+  ['apparent wind angle', 'apparent wind direction'],
   ['water depth', 'depth'],
   ['heading', 'true heading'],
   ['speed over ground', 'boat speed'],
@@ -147,3 +150,4 @@ function special(app, text, options, equipment) {
   return null
 }
 module.exports = { canonical, suggest, special, questions }
+

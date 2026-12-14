@@ -19,11 +19,10 @@ const missingCircuit = (text) =>
     ? 'Name the circuit, for example: dim the salon lights to 50 percent.'
     : ''
 const schema = {
-  description:
-    '[Open voice permissions](/plugins/signalk-voice-commands/ui/permissions.html) to discover circuits, modes, music and instruments. Save general settings before opening.',
   type: 'object',
   properties: {
     consumptionWattsPath: {
+      description: '[Open Voice Permissions](/plugins/signalk-voice-commands/ui/permissions.html) · [Command console](/plugins/signalk-voice-commands/ui/index.html)',
       type: 'string',
       title: 'Optional total consumption path in watts (vessel-relative)',
     },
@@ -127,7 +126,7 @@ module.exports = (app) => {
     description: 'Spoken questions and optional next-track control',
     schema,
     uiSchema: {
-      'ui:options': { enableMarkdownInDescription: true },
+      consumptionWattsPath: { 'ui:enableMarkdownInDescription': true },
       circuits: { 'ui:classNames': 'd-none' },
       modes: { 'ui:classNames': 'd-none' },
       actions: { 'ui:classNames': 'd-none' },
@@ -408,3 +407,4 @@ module.exports = (app) => {
   }
   return plugin
 }
+

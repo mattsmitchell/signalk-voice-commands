@@ -441,3 +441,23 @@ test('question prefixes resolve known readings only and keep the depth reference
   assert.equal(interpret(app, 'what is the skip'), null)
   assert.equal(interpret(app, 'what is the depth below keel'), null)
 })
+
+
+test('wind questions distinguish north references and relative angles', () => {
+  const { interpret } = require('./interpret')
+  const { permission } = require('./controls')
+  const data = { directionTrue: 270, directionMagnetic: 250, angleApparent: -35 }
+  const app = { getSelfPath: path => ({
+    value: data[path.split('.').pop()] * Math.PI / 180,
+    timestamp: new Date().toISOString()
+  }) }
+  const ask = text => interpret(app, text)
+  const wind = ask('what is the wind direction?')
+  assert.equal(wind.answer, 'Wind from 270 degrees true.')
+  assert.ok(permission(wind,{actions:{'environment.wind.directionTrue':false}}))
+  assert.match(ask("what's the magnetic wind direction").answer,/250 degrees magnetic/)
+  assert.match(ask('what is the apparent wind direction').answer,/35 degrees to port/)
+  assert.match(ask('wind direction and water depth').answer,/270 degrees true/)
+  delete data.directionTrue
+  assert.match(ask('wind direction').answer,/unavailable/)
+})
