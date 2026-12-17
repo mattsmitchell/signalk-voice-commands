@@ -61,7 +61,8 @@ async function musicReading(row, options) {
     return 'I cannot reach Music Assistant right now.'
   }
 }
-const isMusic = (row) => row.kind === 'skip' || row.kind === 'music'
+const features = require('./bosun')
+const isMusic = (row) => row.kind === 'selection' || row.kind === 'skip' || row.kind === 'music'
 const isCzoneAction = (row) =>
   row.kind === 'switch' || row.kind === 'mode-action'
 const isAction = (row) => isMusic(row) || isCzoneAction(row)
@@ -74,6 +75,13 @@ const vocabulary = require('./vocabulary')
 const schema = {
   type: 'object',
   properties: {
+    wakePhrases:{type:'string',title:'Wake phrases'},
+    genres:{type:'string',title:'Music genres'},
+    musicSearch:{type:'boolean',default:false,title:'Start playlists and artists'},
+    spotifySearch:{type:'boolean',default:false,title:'Search Spotify'},
+    weather:{type:'boolean',default:false,title:'Use local Boat Weather preview'},
+    attitude:{type:'integer',minimum:0,maximum:5,default:5},
+    pirateLines:{type:'string',title:'Emma responses'},
     freezerPath: {type:'string', title:'Freezer temperature path (kelvin)'},
     voicePhrases: {type:'string',title:'Marine phrases, one per line'},
     spokenNames: {type:'array',items:{type:'object',properties:{name:{type:'string'},terms:{type:'string'}},required:['name','terms']}},
@@ -209,7 +217,9 @@ module.exports = (app) => {
           ? 'missing MA_TOKEN'
           : 'ready'
   const canSkip = () => musicStatus() === 'ready'
+  let bosun=features.create()
   const utterance = (text) =>
+    features.intent(normalize(text)) ||
     readings.reading(app,normalize(text),options) ||
     musicQuestion(normalize(text)) ||
     (/^(?:is|his|are|check|what is the status of) /.test(normalize(text)) &&
@@ -249,6 +259,15 @@ module.exports = (app) => {
       generation !== epoch
     )
       return 'Skipped: busy or unavailable'
+    if(row.kind==='selection'){
+      let outcome
+      try { outcome=await bosun.play(row,options,()=>active&&generation===epoch&&options.musicSearch&&canSkip()&&!permission(row,options)) }
+      catch { outcome='Music search or playback could not be confirmed.' }
+      if(outcome!=='Request accepted' && options.speak && active && generation===epoch) {
+        try { await dispatch({kind:'notice',answer:outcome},generation) } catch {}
+      }
+      return outcome
+    }
     const music = isMusic(row)
     const headers = { 'Content-Type': 'application/json' }
     if (music) headers.Authorization = 'Bearer ' + process.env.MA_TOKEN.trim()
@@ -259,7 +278,7 @@ module.exports = (app) => {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(music ? 6000 : 90000),
+        signal: AbortSignal.timeout(music ? 6000 : row.kind==='forecast'?300000:90000),
         redirect: 'error',
       },
     )
@@ -291,8 +310,8 @@ module.exports = (app) => {
     if (prior) {
       if (prior.text !== text || prior.claimedDeviceId !== device)
         return done(409, 'ID already used')
-      if (prior.kind === 'music-reading' && prior.lookupPending)
-        return done(409, 'Music lookup already in progress')
+      if (prior.lookupPending)
+        return done(409, 'Lookup already in progress')
       if (prior.kind === 'rejected') return done(prior.code, prior.answer)
       if (isAction(prior))
         return done(
@@ -332,6 +351,17 @@ module.exports = (app) => {
     }
     if (!result)
       return reject(422, missingCircuit(text) || 'Unknown or ambiguous phrase')
+    if(result.kind==='selection'){
+      if(!options.musicSearch || (result.spotify&&!options.spotifySearch))return reject(403,'Music search disabled')
+      if(!obj.id||!obj.issuedAt||route!=='voice.command')return reject(400,'Timed voice command required')
+    }
+    if(result.kind==='forecast'&&!options.weather)return reject(403,'Enable Boat Weather in configuration')
+    if(result.kind==='misheard'){
+      if(!obj.id||!obj.issuedAt||route!=='voice.command')return reject(400,'Timed voice command required')
+      const line=bosun.joke(options)
+      if(!line)return reject(422,'Recognition failed')
+      result.answer=line
+    }
     if (isMusic(result) && !canSkip())
       return reject(403, 'Music control disabled or unconfigured')
     const denied = permission(result, options)
@@ -364,11 +394,12 @@ module.exports = (app) => {
       rows = before
       return done(503, 'History unavailable')
     }
-    if (result.kind === 'music-reading') {
+    if (result.kind === 'music-reading' || result.kind==='forecast') {
       row.lookupPending = true
       const gen = epoch
       if (send) { busy = true; last = now }
-      musicReading(row, options).then(async answer => {
+      const lookup=result.kind==='forecast'?features.forecast():musicReading(row, options)
+      lookup.then(async answer => {
         row.answer = answer
         delete row.lookupPending
         row.delivery = send ? 'Pending' : 'Off'
@@ -416,13 +447,15 @@ module.exports = (app) => {
   }
   plugin.start = (opts = {}) => {
     options = opts
+    bosun=features.create()
+    bosun.refresh(options)
     const dir = app.getDataDirPath()
     fs.mkdirSync(dir, { recursive: true })
     file = path.join(dir, 'voice-history.json')
     rows = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
     if (!Array.isArray(rows)) throw Error('Invalid history')
     for (const r of rows) {
-      if (r.lookupPending) { delete r.lookupPending; r.answer = 'Music lookup interrupted by restart.' }
+      if (r.lookupPending) { delete r.lookupPending; r.answer = 'Lookup interrupted by restart.' }
       r.delivery ??= r.audio || 'Off'
       if (r.delivery === 'Pending') r.delivery = 'Uncertain after restart'
     }
@@ -454,7 +487,9 @@ module.exports = (app) => {
       ? router.access('readwrite')
       : router
     download.get('/vocabulary', (_req,res)=>{
-      const pack=vocabulary.pack(equipment(app),options,readings.nearbyNames(app,options))
+      bosun.refresh(options)
+      const names=readings.nearbyNames(app,options)
+      const pack=vocabulary.pack(equipment(app),options,names,bosun.phrases(options))
       if(pack.error)return res.status(422).json(pack)
       return res.json(pack)
     })
@@ -462,6 +497,7 @@ module.exports = (app) => {
     router.get('/overview', (_req, res) =>
       res.json({
         active,
+        voiceSettings:{wakePhrases:vocabulary.wakeDefaults,genres:features.genres,pirateLines:features.jokes},
         vocabularyRows:vocabulary.catalogue(equipment(app),options),
         voiceDefaults:vocabulary.defaults.join('\n'),
         questions: questions.map(([key]) => key),
@@ -495,6 +531,8 @@ module.exports = (app) => {
                   : '')
               : '',
         })
+      if(result.kind==='forecast')return res.json({...result,answer:options.weather?'Preview only. Execute to fetch the latest briefing.':'Boat Weather disabled.'})
+      if(result.kind==='selection'&&(!options.musicSearch||(result.spotify&&!options.spotifySearch)))return res.json({...result,answer:'Music search disabled.'})
       if (result.kind === 'music-reading')
         return res.json({ ...result, answer: await musicReading(result, options) })
       const disabled =

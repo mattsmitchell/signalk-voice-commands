@@ -94,7 +94,18 @@ var signalk_voice_commands = (function () {
         aliases: aliases.map((a, j) => (i === j ? { ...a, [key]: value } : a)),
       })
     }
+    function multiline(key,title,rows=6) {
+      return h('label',{style:{width:'100%',marginTop:12}},title,h('textarea',{
+        className:'form-control',rows,value:draft[key]??data?.overview?.voiceSettings?.[key]??'',
+        onChange:e=>change({[key]:e.target.value})}))
+    }
     async function submit() {
+      if(draft.wakePhrases!=null){
+        const wake=draft.wakePhrases.split('\n').map(s=>s.trim()).filter(Boolean)
+        if(!wake.length||wake.length>30||wake.some(s=>!/^[a-z][a-z ']{1,59}$/i.test(s))){
+          setMessage('Enter 1 to 30 wake phrases, using letters and spaces.');return
+        }
+      }
       if (aliases.some((a) => !a.phrase?.trim() || !a.command?.trim())) {
         setMessage('Complete or remove empty aliases.')
         return
@@ -278,6 +289,15 @@ var signalk_voice_commands = (function () {
       check('Enable volume control', draft.volume, (v) =>
         change({ volume: v }),
       ),
+      check('Allow play requests to replace the current queue',draft.musicSearch,v=>change({musicSearch:v})),
+      check('Allow Spotify searches, including fallback when local search misses',draft.spotifySearch,v=>change({spotifySearch:v})),
+      check('Allow on-demand Boat Weather briefing (local weather.py)',draft.weather,v=>change({weather:v})),
+      h('details',{style:{padding:'12px 0'}},h('summary',null,'Wake phrases, genres and Emma'),
+        multiline('wakePhrases','Wake phrases • one per line, use the spelling Vosk hears'),
+        multiline('genres','Music genres and moods • one per line'),
+        h('label',null,'Attitude ',h('select',{value:draft.attitude??5,onChange:e=>change({attitude:Number(e.target.value)})},
+          ...['0 Silent','1 Polite','2 Mild','3 Cheeky','4 Salty','5 Full Pirate'].map((n,i)=>h('option',{key:i,value:i},n)))),
+        multiline('pirateLines','Recognition failure replies • one per line, up to 220 characters',9)),
       field('queue', 'Music Assistant queue ID'),
       field('player', 'Volume player ID (optional)'),
       field('consumptionWattsPath', 'Total consumption path (watts)'),

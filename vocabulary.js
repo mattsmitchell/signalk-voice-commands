@@ -97,7 +97,10 @@ function catalogue(devices,options) {
   }
   return rows
 }
-function pack(devices,options,names=[]) {
+const wakeDefaults=['hey','okay','hello'].flatMap(p=>['boatswain','boson','sugar shack'].map(n=>p+' '+n)).join('\n')
+function pack(devices,options,names=[],extras=[]) {
+  const wake=[...new Set((options.wakePhrases??wakeDefaults).split('\n').map(words).filter(Boolean))]
+  if(!wake.length||wake.length>30||wake.some(x=>!/^[a-z][a-z ']{1,59}$/.test(x)))return {error:'Use 1 to 30 spoken wake phrases.'}
   const phrases = new Set()
   for(const row of catalogue(devices,options)) {
     for(const term of row.terms.split('|')) phrases.add(words(term))
@@ -106,14 +109,14 @@ function pack(devices,options,names=[]) {
   for(const item of require('./readings').phrases) phrases.add(item)
   phrases.delete('')
   let size=Buffer.byteLength(JSON.stringify([...phrases]))
-  for(const name of names){
-    if(phrases.size>=1800 || size+name.length+3>64500)break
+  for(const name of [...names,...extras]){
+    if(phrases.size>=1800 || size+name.length+3>62000)break
     phrases.add(name)
     size+=name.length+3
   }
   const list=[...phrases].sort()
-  const revision=require('node:crypto').createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0,12)
-  const result={schema:1,revision,phrases:list}
+  const revision=require('node:crypto').createHash('sha256').update(JSON.stringify([list,wake])).digest('hex').slice(0,12)
+  const result={schema:1,revision,phrases:list,wake,aisCount:names.filter(n=>phrases.has(n)).length}
   if(!list.length || list.length>1800 || list.some(s=>!/^[a-z][a-z ']{0,119}$/.test(s)) || Buffer.byteLength(JSON.stringify(result))>65000)
     return {error:'Use 1–1800 spoken phrases, up to 120 characters each and 65 KB total.'}
   return result
@@ -135,4 +138,4 @@ function status(text,devices,options) {
     return name+(typeof d.state!=='boolean'?' status unavailable':(/lights$/i.test(name)?' are ':' is ')+(d.state?'on':'off'))+'.'
   }).join(' ')}
 }
-module.exports={catalogue,pack,status,defaults,key}
+module.exports={wakeDefaults,catalogue,pack,status,defaults,key}
