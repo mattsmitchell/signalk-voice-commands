@@ -47,3 +47,15 @@ test('Marine vocabulary download, preview and permission separation',async t=>{
   assert.notEqual((await ask('turn on jukebox')).kind,'switch')
   plugin.stop()
 })
+
+test('only the vocabulary GET is scoped to readwrite devices',()=>{
+  const plugin=require('./index')({})
+  const admin=[], device=[]
+  plugin.registerWithRouter({
+    get:path=>admin.push(path),
+    access:level=>({get:(path,handler)=>device.push({level,path,handler})})
+  })
+  assert.deepEqual(device.map(({level,path})=>[level,path]),[['readwrite','/vocabulary']])
+  assert.ok(admin.includes('/overview') && admin.includes('/history') && admin.includes('/preview'))
+  assert.ok(!admin.includes('/vocabulary'))
+})

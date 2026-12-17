@@ -445,7 +445,12 @@ module.exports = (app) => {
       router.get('/ui/' + file, (_req, res) =>
         res.sendFile(path.join(__dirname, 'ui', file)),
       )
-    router.get('/vocabulary', (_req,res)=>{
+    // Device tokens that can submit commands can also download recognition phrases.
+    // Older routers keep their normal security policy. Never open config or history.
+    const download = typeof router.access === 'function'
+      ? router.access('readwrite')
+      : router
+    download.get('/vocabulary', (_req,res)=>{
       const pack=vocabulary.pack(equipment(app),options)
       if(pack.error)return res.status(422).json(pack)
       return res.json(pack)

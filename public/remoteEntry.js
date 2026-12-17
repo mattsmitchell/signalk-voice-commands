@@ -282,6 +282,23 @@ var signalk_voice_commands = (function () {
       field('player', 'Volume player ID (optional)'),
       field('consumptionWattsPath', 'Total consumption path (watts)'),
       field('todayKwhPath', 'Solar energy today path (kWh)'),
+      h('details',{style:{padding:'12px 0'}},
+        h('summary',null,'Edit Marine vocabulary · '+vocab.length+' entries'),
+        h('p',null,'Separate spoken names with |. These names support status questions. Switching permissions are unchanged. Save configuration, then tap Reload vocabulary on the tablet.'),
+        h('input',{className:'form-control',placeholder:'Find equipment or spoken names',value:search,onChange:e=>setSearch(e.target.value)}),
+        h('div',{style:{maxHeight:'380px',overflowY:'auto',padding:'8px'}},
+          ...vocab.map(({name,terms})=>{
+            const value=overrides.get(name)??terms
+            if(!(name+' '+value).toLowerCase().includes(search.toLowerCase()))return null
+            return h('label',{key:name,style:{display:'block',padding:'8px 0'}},name,
+              h('input',{className:'form-control',value,onChange:e=>{
+                overrides.set(name,e.target.value)
+                change({spokenNames:Array.from(overrides,([name,terms])=>({name,terms}))})
+              }}))
+          })),
+        h('p',null,'Recognition phrases · one per line. Spell out numbers and initials. Adding phrases does not create new commands.'),
+        h('textarea',{className:'form-control',rows:9,value:draft.voicePhrases??data?.overview?.voiceDefaults??'',onChange:e=>change({voicePhrases:e.target.value})})),
+
       h('h5', { className: 'mt-3' }, 'Voice permissions'),
       h(
         'p',
@@ -301,23 +318,6 @@ var signalk_voice_commands = (function () {
         button('Refresh actions', () => reload(revision + 1)),
       ),
       ...sections,
-      h('details',{style:{padding:'12px 0'}},
-        h('summary',null,'Marine vocabulary · '+vocab.length+' entries'),
-        h('p',null,'Separate spoken names with |. These names support status questions. Switching permissions are unchanged. Save configuration, then tap Reload vocabulary on the tablet.'),
-        h('input',{className:'form-control',placeholder:'Find equipment or spoken names',value:search,onChange:e=>setSearch(e.target.value)}),
-        h('div',{style:{maxHeight:'380px',overflowY:'auto',padding:'8px'}},
-          ...vocab.map(({name,terms})=>{
-            const value=overrides.get(name)??terms
-            if(!(name+' '+value).toLowerCase().includes(search.toLowerCase()))return null
-            return h('label',{key:name,style:{display:'block',padding:'8px 0'}},name,
-              h('input',{className:'form-control',value,onChange:e=>{
-                overrides.set(name,e.target.value)
-                change({spokenNames:Array.from(overrides,([name,terms])=>({name,terms}))})
-              }}))
-          })),
-        h('p',null,'Recognition phrases · one per line. Spell out numbers and initials. Adding phrases does not create new commands.'),
-        h('textarea',{className:'form-control',rows:9,value:draft.voicePhrases??data?.overview?.voiceDefaults??'',onChange:e=>change({voicePhrases:e.target.value})})),
-
       h(
         'details',
         null,
