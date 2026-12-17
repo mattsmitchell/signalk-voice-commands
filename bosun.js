@@ -68,15 +68,25 @@ function choose(data,row,remote){
   return matches
 }
 function create(call=api){
-  let catalogue=[],due=0,loading=null,lastJokes=[],lastReply=0
+  let playlists=new Map(), catalogue=[],due=0,loading=null,lastJokes=[],lastReply=0
   function refresh(options){
     if(!options.musicSearch||!options.music||!process.env.MA_TOKEN||Date.now()<due||loading)return
     loading=Promise.allSettled(['playlists','artists'].map(kind=>call('music/'+kind+'/library_items',
       kind==='artists'?{favorite:true,limit:100}:{limit:300}))).then(results=>{
+      const library=results[0].value
+      const items=Array.isArray(library)?library:library?.items
+      playlists=new Map()
+      for(const item of Array.isArray(items)?items:[]){
+        const key=clean(item.name)
+        if(!key || item.available===false || typeof item.uri!=='string' || !item.uri)continue
+        // Fall through to live search for duplicate names.
+        playlists.set(key,playlists.has(key)?null:{name:item.name,uri:item.uri})
+      }
       const names=results.flatMap(r=>Array.isArray(r.value)?r.value:r.value?.items||[]).map(i=>clean(i.name)).filter(n=>n && n.length<=70)
       if(names.length||results.every(r=>r.status==='fulfilled'))catalogue=names
       due=Date.now()+(results.every(r=>r.status==='fulfilled')?86400000:300000)
     }).finally(()=>{loading=null})
+    return loading
   }
   function phrases(o){
     const tips=['what is the weather forecast','give me the weather briefing','what is the weather today','repeat the morning briefing']
@@ -99,26 +109,37 @@ function create(call=api){
   }
   async function play(row,o,allowed){
     const args={search_query:row.query,media_types:['playlist','artist'],limit:20}
-    let item
-    if(!row.spotify)item=choose(await call('music/search',{...args,library_only:true}),row,false)
-    if(!item&&!row.spotify&&!row.artist&&lines(o.genres??genres).some(g=>clean(g)===row.query)){
-      // Optional on older Music Assistant servers without a genre controller.
-      try{
-        const matches=await call('music/genres/library_items',{search:row.query,limit:25})
-        const genre=matches.find(g=>clean(g.name)===row.query)
-        if(genre && /^\d+$/.test(String(genre.item_id))){
-          const tracks=await call('music/tracks/library_items',{genre:Number(genre.item_id),limit:50})
-          const uris=tracks.filter(t=>t.available!==false&&typeof t.uri==='string').map(t=>t.uri)
-          if(uris.length)item={name:genre.name,uri:uris}
-        }
-      }catch{}
+    const started=Date.now()
+    let item=!row.spotify && !row.artist && Date.now()<due && playlists.get(row.query)
+    row.playlistCacheHit=!!item
+    try {
+      if(!item&&!row.spotify)item=choose(await call('music/search',{...args,library_only:true}),row,false)
+      if(!item&&!row.spotify&&!row.artist&&lines(o.genres??genres).some(g=>clean(g)===row.query)){
+        // Optional on older Music Assistant servers without a genre controller.
+        try{
+          const matches=await call('music/genres/library_items',{search:row.query,limit:25})
+          const genre=matches.find(g=>clean(g.name)===row.query)
+          if(genre && /^\d+$/.test(String(genre.item_id))){
+            const tracks=await call('music/tracks/library_items',{genre:Number(genre.item_id),limit:50})
+            const uris=tracks.filter(t=>t.available!==false&&typeof t.uri==='string').map(t=>t.uri)
+            if(uris.length)item={name:genre.name,uri:uris}
+          }
+        }catch{}
+      }
+      if(!item && o.spotifySearch)item=choose(await call('music/search',{...args,providers:['spotify']}),row,true)
+    }finally{
+      row.searchMs=Date.now()-started
     }
-    if(!item && o.spotifySearch)item=choose(await call('music/search',{...args,providers:['spotify']}),row,true)
     if(!item)return 'No matching playlist or artist for '+row.query+'.'
     if(!allowed())return 'Cancelled'
     row.selected=String(item.name).slice(0,120)
-    const result=await call('player_queues/play_media',{queue_id:o.queue.trim(),media:item.uri,option:'replace'},9000)
-    return result===null||result===true||result?.success===true?'Request accepted':'Playback unconfirmed'
+    const playbackStart=Date.now()
+    try{
+      const result=await call('player_queues/play_media',{queue_id:o.queue.trim(),media:item.uri,option:'replace'},45000)
+      return result===null||result===true||result?.success===true?'Request accepted':'Playback unconfirmed'
+    }finally{
+      row.playbackMs=Date.now()-playbackStart
+    }
   }
   return {play,refresh,phrases,joke}
 }

@@ -64,7 +64,7 @@ test('forecast preserves warnings and separates A M and P M',()=>{
   assert.equal(intent('what is the weather forecast').kind,'forecast')
   assert.equal(spokenWeather("Morning, Sugar Shack. Here's today's weather, from GFS. Rain at 8 AM and 3 P M. Strong winds."),"Here's today's weather, from GFS. Rain at 8 A, M and 3 P, M. Strong winds.")
 })
-test('voice PUT opt-in, pending duplicate and final duplicate send one playback request',async t=>{
+for(const timeout of [false,true])test('voice PUT sends once, no announcement on '+(timeout?'timeout':'success'),async t=>{
   const fs=require('node:fs')
   const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'voice-play-'))
   const oldToken=process.env.MA_TOKEN, oldFetch=global.fetch
@@ -75,10 +75,14 @@ test('voice PUT opt-in, pending duplicate and final duplicate send one playback 
     fs.rmSync(dir,{recursive:true,force:true})
   })
   process.env.MA_TOKEN='test'
-  let put,plays=0
+  let put,plays=0,spoken=0
   global.fetch=async(url,init)=>{
     const req=JSON.parse(init.body||'{}')
-    if(req.command==='player_queues/play_media')plays++
+    if(url.endsWith('/say'))spoken++
+    if(req.command==='player_queues/play_media'){
+      plays++
+      if(timeout)throw new DOMException('timeout','TimeoutError')
+    }
     const result=url.endsWith('/status')?{busy:false}:req.command==='music/search'?
       {playlists:[{name:'Island',uri:'library://playlist/1'}]}:
       req.command==='player_queues/play_media'?null:[]
@@ -90,14 +94,37 @@ test('voice PUT opt-in, pending duplicate and final duplicate send one playback 
   plugin.start({...cfg,musicSearch:false})
   assert.equal(send().statusCode,403)
   plugin.stop()
-  plugin.start(cfg)
+  plugin.start({...cfg,speak:true})
   request.id='test2'
   let resolve
   const done=new Promise(r=>{resolve=r})
   assert.equal(send(resolve).statusCode,202)
   assert.equal(send().statusCode,409)
-  assert.equal((await done).statusCode,200)
-  assert.equal(send().statusCode,200)
+  assert.equal((await done).statusCode,timeout?502:200)
+  assert.equal(send().statusCode,timeout?409:200)
+  assert.equal(spoken,0)
   assert.equal(plays,1)
   plugin.stop()
+})
+
+test('cached playlist gets 45s and a timeout never resubmits playback',async t=>{
+  const token=process.env.MA_TOKEN
+  t.after(()=>{if(token===undefined)delete process.env.MA_TOKEN;else process.env.MA_TOKEN=token})
+  process.env.MA_TOKEN='test'
+  let plays=0
+  const music=create(async(command,args,timeout)=>{
+    if(command==='music/playlists/library_items')return [{name:'Touch of Country',uri:'library://playlist/15'}]
+    if(command==='music/artists/library_items')return []
+    assert.equal(command,'player_queues/play_media')
+    assert.equal(args.media,'library://playlist/15')
+    assert.equal(timeout,45000)
+    plays++
+    throw new DOMException('timeout','TimeoutError')
+  })
+  await music.refresh(cfg)
+  const row={query:'touch of country'}
+  await assert.rejects(music.play(row,cfg,()=>true),{name:'TimeoutError'})
+  assert.equal(plays,1)
+  assert.equal(row.playlistCacheHit,true)
+  assert.ok(row.searchMs>=0 && row.playbackMs>=0)
 })

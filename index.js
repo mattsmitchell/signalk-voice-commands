@@ -262,9 +262,21 @@ module.exports = (app) => {
     if(row.kind==='selection'){
       let outcome
       try { outcome=await bosun.play(row,options,()=>active&&generation===epoch&&options.musicSearch&&canSkip()&&!permission(row,options)) }
-      catch { outcome='Music search or playback could not be confirmed.' }
+      catch (err) {
+        const playback=row.playbackMs!==undefined
+        const timeout=['TimeoutError','AbortError'].includes(err.name)
+        // Keep response bodies, credentials and remote URLs out of history.
+        row.musicError=timeout?'Timeout':/^Music Assistant (HTTP [0-9]{3}|error)$/.test(err.message)
+          ?err.message:err.cause?.code?.match(/^E[A-Z_]+$/)?.[0] || err.name
+        if(playback && !/^Music Assistant HTTP 4[0-9]{2}$/.test(row.musicError))
+          return timeout?'Playback confirmation timed out, no retry':'Playback unconfirmed, no retry'
+        outcome=playback?'Music Assistant rejected playback.':'Music search failed.'
+      }
+      if(outcome==='Playback unconfirmed'||outcome==='Cancelled')return outcome
       if(outcome!=='Request accepted' && options.speak && active && generation===epoch) {
+        const announcementStart=Date.now()
         try { await dispatch({kind:'notice',answer:outcome},generation) } catch {}
+        finally { row.announcementMs=Date.now()-announcementStart }
       }
       return outcome
     }
