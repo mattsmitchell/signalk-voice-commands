@@ -281,6 +281,7 @@ var signalk_voice_commands = (function () {
       field('queue', 'Music Assistant queue ID'),
       field('player', 'Volume player ID (optional)'),
       field('consumptionWattsPath', 'Total consumption path (watts)'),
+      field('freezerPath','Freezer temperature path in kelvin (default environment.inside.freezer.temperature)'),
       field('todayKwhPath', 'Solar energy today path (kWh)'),
       h('details',{style:{padding:'12px 0'}},
         h('summary',null,'Edit Marine vocabulary · '+vocab.length+' entries'),

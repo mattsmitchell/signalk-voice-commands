@@ -69,10 +69,12 @@ const missingCircuit = (text) =>
   /^(?:dim|set|turn on) to /.test(normalize(text))
     ? 'Name the circuit, for example: dim the salon lights to 50 percent.'
     : ''
+const readings = require('./readings')
 const vocabulary = require('./vocabulary')
 const schema = {
   type: 'object',
   properties: {
+    freezerPath: {type:'string', title:'Freezer temperature path (kelvin)'},
     voicePhrases: {type:'string',title:'Marine phrases, one per line'},
     spokenNames: {type:'array',items:{type:'object',properties:{name:{type:'string'},terms:{type:'string'}},required:['name','terms']}},
     consumptionWattsPath: {
@@ -208,6 +210,7 @@ module.exports = (app) => {
           : 'ready'
   const canSkip = () => musicStatus() === 'ready'
   const utterance = (text) =>
+    readings.reading(app,normalize(text),options) ||
     musicQuestion(normalize(text)) ||
     (/^(?:is|his|are|check|what is the status of) /.test(normalize(text)) &&
       !(options.aliases||[]).some(a=>normalize(a.phrase)===normalize(text)) &&
@@ -451,7 +454,7 @@ module.exports = (app) => {
       ? router.access('readwrite')
       : router
     download.get('/vocabulary', (_req,res)=>{
-      const pack=vocabulary.pack(equipment(app),options)
+      const pack=vocabulary.pack(equipment(app),options,readings.nearbyNames(app,options))
       if(pack.error)return res.status(422).json(pack)
       return res.json(pack)
     })
@@ -463,7 +466,7 @@ module.exports = (app) => {
         voiceDefaults:vocabulary.defaults.join('\n'),
         questions: questions.map(([key]) => key),
         version: require('./package.json').version,
-        instruments: require('./interpret').instruments.map((item) => ({
+        instruments: require('./interpret').instruments.concat(readings.instruments).map((item) => ({
           ...item,
           available: app.getSelfPath(item.detail)?.value != null,
         })),

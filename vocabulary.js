@@ -97,13 +97,20 @@ function catalogue(devices,options) {
   }
   return rows
 }
-function pack(devices,options) {
+function pack(devices,options,names=[]) {
   const phrases = new Set()
   for(const row of catalogue(devices,options)) {
     for(const term of row.terms.split('|')) phrases.add(words(term))
   }
   for(const phrase of (options.voicePhrases??defaults.join('\n')).split('\n')) phrases.add(words(phrase))
+  for(const item of require('./readings').phrases) phrases.add(item)
   phrases.delete('')
+  let size=Buffer.byteLength(JSON.stringify([...phrases]))
+  for(const name of names){
+    if(phrases.size>=1800 || size+name.length+3>64500)break
+    phrases.add(name)
+    size+=name.length+3
+  }
   const list=[...phrases].sort()
   const revision=require('node:crypto').createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0,12)
   const result={schema:1,revision,phrases:list}

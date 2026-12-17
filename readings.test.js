@@ -1,0 +1,38 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {reading,nearbyNames}=require('./readings')
+const {permission}=require('./controls')
+const leaf=(value,age=0)=>({value,timestamp:new Date(Date.now()-age*1000).toISOString()})
+const pos=(longitude,age)=>leaf({latitude:0,longitude},age)
+const boat=(name,longitude,age)=>({name,navigation:{position:pos(longitude,age)}})
+test('recent MMSI contacts, antimeridian, own vessel and ambiguity',()=>{
+  const vessels={'urn:mrn:imo:mmsi:123456789':boat('Self',179.999),
+    'urn:mrn:imo:mmsi:222222222':boat('Pico',-179.999),
+    'urn:mrn:imo:mmsi:333333333':boat('Old',179.999,181),
+    'urn:mrn:imo:mmsi:444444444':boat('Roam',179.9)}
+  const app={getPath:()=>vessels,getSelfPath:k=>k==='mmsi'?'123456789':pos(179.999)}
+  const query=q=>reading(app,q).answer
+  assert.deepEqual(nearbyNames(app,{}),['pico','roam'])
+  assert.match(query('what is the closest a i s target'),/Pico was 222 metres/)
+  assert.match(query('how far away is pico'),/222 metres/)
+  assert.match(query('how far away is the ais target roam'),/nautical miles/)
+  assert.match(query('how far away is old'),/No recent/)
+  vessels['urn:mrn:imo:mmsi:555555555']=boat('PICO',179)
+  assert.match(query('how far away is pico'),/Multiple/)
+  assert.deepEqual(nearbyNames(app,{actions:{'navigation.aisTargets':false}}),[])
+  app.getSelfPath=()=>pos(0,31)
+  assert.match(query('nearest ais vessel'),/stale/)
+})
+test('temperature paths, independent freezer, freshness and permissions',()=>{
+  const app={getSelfPath:k=>({'environment.inside.refrigerator.temperature':leaf(284.22),
+    'environment.outside.temperature':leaf(298.24),'environment.water.temperature':leaf(301.03),
+    'monitor.temp':leaf(255.15)})[k]}
+  assert.match(reading(app,'what is the temperature of the freezer').answer,/unavailable/)
+  assert.match(reading(app,'how cold is the fridge').answer,/11.1/)
+  assert.match(reading(app,'what is the outside temperature').answer,/25.1/)
+  assert.match(reading(app,'water temperature').answer,/27.9/)
+  const both=reading(app,'what are the fridge and freezer temperatures',{freezerPath:'monitor.temp'})
+  assert.match(both.answer,/11.1.*-18.0/)
+  assert.ok(permission(both,{actions:{'environment.inside.freezer.temperature':false}}))
+  assert.match(reading({getSelfPath:()=>leaf(284,301)},'fridge temperature').answer,/stale/)
+})
