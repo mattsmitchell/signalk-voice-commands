@@ -1,0 +1,49 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const vocabulary = require('./vocabulary')
+test('Marine vocabulary download, preview and permission separation',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'boaty-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const root={}
+  for(const name of Object.keys(require('./spoken.json')))root[name.replace(/[^a-z0-9]+/gi,'_')]={switch:{state:{value:true}}}
+  root.Navigation_Lights.switch.state.value=false
+  root.Watermaker_Z_ion.switch.state.value=false
+  root.Extra_Lamp={switch:{state:{value:false}}}
+  const plugin=require('./index')({getDataDirPath:()=>dir,registerActionHandler(){},
+    getSelfPath:key=>key==='electrical.czone'?root:undefined})
+  const routes={}
+  plugin.registerWithRouter({get:(key,fn)=>routes[key]=fn})
+  const get=async(key,text)=>{
+    let result
+    await routes[key]({query:{text}},{json:data=>{result=data}})
+    return result
+  }
+  plugin.start({})
+  const pack=await get('/vocabulary')
+  assert.equal(pack.schema,1)
+  assert.ok(JSON.stringify(pack).length<65000)
+  assert.ok(pack.phrases.every(s=>/^[a-z][a-z ']{0,119}$/.test(s)))
+  for(const s of ['v h f','a i s','s s b operation','what music is playing','extra lamp','cerbo','radio'])
+    assert.ok(pack.phrases.includes(s),s)
+  const ask=text=>get('/preview',text)
+  for(const [phrase,expected] of Object.entries({
+    'is the freezer on':'Freezer is on','is the refrigerator on':'Refrigerator is on',
+    'is the v h f on':'VHF is on','is a i s on':'AIS is on','is the cerbo on':'Victron GX is on',
+    'is navigation on':'Navigation is on','are nav lights on':'Navigation Lights are off',
+    'is water maker on':'Water Maker is on. Watermaker Z ion is off'
+  }))assert.ok((await ask(phrase)).answer.includes(expected),phrase)
+  for(const s of ['what song is on stereo','what music is playing','what song is on the radio'])
+    assert.equal((await ask(s)).kind,'music-reading')
+  assert.notEqual((await ask('turn on water maker')).kind,'switch')
+  plugin.stop()
+  plugin.start({spokenNames:[{name:'Stereo',terms:'stereo | jukebox'}]})
+  const next=await get('/vocabulary')
+  assert.notEqual(next.revision,pack.revision)
+  assert.ok(next.phrases.includes('jukebox'))
+  assert.equal((await ask('is jukebox on')).kind,'circuit')
+  assert.notEqual((await ask('turn on jukebox')).kind,'switch')
+  plugin.stop()
+})

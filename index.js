@@ -12,6 +12,9 @@ const { normalize, interpret, equipment } = require('./interpret')
 const { permission, musicBody } = require('./controls')
 // Read-only stereo queries; never resolve these into transport actions.
 function musicQuestion(text) {
+  text = text.replace(/^(?:what (?:music|song|track) is|what is|what's|whats) playing$/, 'what is playing')
+    .replace(/^(?:what (?:music|song|track) is|what is|what's|whats) (?:playing )?on (?:the )?(?:stereo|fusion|radio)$/, 'what is playing')
+    .replace(/^who(?: is|'s) playing$/, 'who sings this song')
   const match = text.replace(/\bhis\b/g, 'is').match(
     /^(what song is playing|what(?:'s| is) playing|what(?:'s| is) this song called|who sings this song|what artist is this|what album is this|what is the music volume|is music playing)(?: on (.+))?$/
   )
@@ -66,9 +69,12 @@ const missingCircuit = (text) =>
   /^(?:dim|set|turn on) to /.test(normalize(text))
     ? 'Name the circuit, for example: dim the salon lights to 50 percent.'
     : ''
+const vocabulary = require('./vocabulary')
 const schema = {
   type: 'object',
   properties: {
+    voicePhrases: {type:'string',title:'Marine phrases, one per line'},
+    spokenNames: {type:'array',items:{type:'object',properties:{name:{type:'string'},terms:{type:'string'}},required:['name','terms']}},
     consumptionWattsPath: {
       description: '[Open Voice Permissions](/plugins/signalk-voice-commands/ui/permissions.html) · [Command console](/plugins/signalk-voice-commands/ui/index.html)',
       type: 'string',
@@ -179,7 +185,7 @@ module.exports = (app) => {
     description: 'Spoken questions and optional next-track control',
     schema,
     uiSchema: {
-      consumptionWattsPath: { 'ui:enableMarkdownInDescription': true },
+    consumptionWattsPath: { 'ui:enableMarkdownInDescription': true },
       circuits: { 'ui:classNames': 'd-none' },
       modes: { 'ui:classNames': 'd-none' },
       actions: { 'ui:classNames': 'd-none' },
@@ -203,6 +209,9 @@ module.exports = (app) => {
   const canSkip = () => musicStatus() === 'ready'
   const utterance = (text) =>
     musicQuestion(normalize(text)) ||
+    (/^(?:is|his|are|check|what is the status of) /.test(normalize(text)) &&
+      !(options.aliases||[]).some(a=>normalize(a.phrase)===normalize(text)) &&
+      vocabulary.status(normalize(text),equipment(app),options)) ||
     interpret(app, text, options.aliases || [], options.modes || [], options)
   async function dispatch(row, generation) {
     if (isCzoneAction(row)) {
@@ -436,10 +445,17 @@ module.exports = (app) => {
       router.get('/ui/' + file, (_req, res) =>
         res.sendFile(path.join(__dirname, 'ui', file)),
       )
+    router.get('/vocabulary', (_req,res)=>{
+      const pack=vocabulary.pack(equipment(app),options)
+      if(pack.error)return res.status(422).json(pack)
+      return res.json(pack)
+    })
     router.get('/history', (_req, res) => res.json(rows))
     router.get('/overview', (_req, res) =>
       res.json({
         active,
+        vocabularyRows:vocabulary.catalogue(equipment(app),options),
+        voiceDefaults:vocabulary.defaults.join('\n'),
         questions: questions.map(([key]) => key),
         version: require('./package.json').version,
         instruments: require('./interpret').instruments.map((item) => ({
@@ -492,4 +508,5 @@ module.exports = (app) => {
   }
   return plugin
 }
+
 

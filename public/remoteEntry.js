@@ -11,6 +11,7 @@ var signalk_voice_commands = (function () {
     const h = React.createElement
     const [draft, setDraft] = React.useState(configuration)
     const [dirty, setDirty] = React.useState(false)
+    const [search,setSearch]=React.useState('')
     const [filter, setFilter] = React.useState('')
     const [data, setData] = React.useState(null)
     const [busy, setBusy] = React.useState(false)
@@ -85,6 +86,8 @@ var signalk_voice_commands = (function () {
           onChange: (e) => change({ [key]: e.target.value }),
         }),
       )
+    const vocab=data?.overview?.vocabularyRows||[]
+    const overrides=new Map((draft.spokenNames||[]).map(r=>[r.name,r.terms]))
     const aliases = draft.aliases || []
     function editAlias(i, key, value) {
       change({
@@ -298,6 +301,23 @@ var signalk_voice_commands = (function () {
         button('Refresh actions', () => reload(revision + 1)),
       ),
       ...sections,
+      h('details',{style:{padding:'12px 0'}},
+        h('summary',null,'Marine vocabulary · '+vocab.length+' entries'),
+        h('p',null,'Separate spoken names with |. These names support status questions. Switching permissions are unchanged. Save configuration, then tap Reload vocabulary on the tablet.'),
+        h('input',{className:'form-control',placeholder:'Find equipment or spoken names',value:search,onChange:e=>setSearch(e.target.value)}),
+        h('div',{style:{maxHeight:'380px',overflowY:'auto',padding:'8px'}},
+          ...vocab.map(({name,terms})=>{
+            const value=overrides.get(name)??terms
+            if(!(name+' '+value).toLowerCase().includes(search.toLowerCase()))return null
+            return h('label',{key:name,style:{display:'block',padding:'8px 0'}},name,
+              h('input',{className:'form-control',value,onChange:e=>{
+                overrides.set(name,e.target.value)
+                change({spokenNames:Array.from(overrides,([name,terms])=>({name,terms}))})
+              }}))
+          })),
+        h('p',null,'Recognition phrases · one per line. Spell out numbers and initials. Adding phrases does not create new commands.'),
+        h('textarea',{className:'form-control',rows:9,value:draft.voicePhrases??data?.overview?.voiceDefaults??'',onChange:e=>change({voicePhrases:e.target.value})})),
+
       h(
         'details',
         null,
@@ -346,3 +366,4 @@ var signalk_voice_commands = (function () {
     },
   }
 })()
+

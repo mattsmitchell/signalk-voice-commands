@@ -93,6 +93,8 @@ function control(text, equipment, aliases, normalize, modes = []) {
   if (names.size > 1) return null
   const target = [...names][0] ?? name
   const devices = equipment()
+  if(target.replace(/ /g,'')==='watermaker' &&
+     devices.some(d=>d.slug?.toLowerCase().replace(/[^a-z]/g,'')==='watermakerzion'))return null
   let hits = devices.filter((e) => normalize(e.name) === target)
   // Only vary a final light/lights. Never drop a qualifier like "stove".
   if (!hits.length && !names.size && /\blights?$/.test(target)) {
@@ -170,3 +172,4 @@ function musicBody(row, options) {
 }
 
 module.exports = { control, permission, musicBody }
+
