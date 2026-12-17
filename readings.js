@@ -33,6 +33,9 @@ function position(leaf,seconds) {
   return fresh(leaf,seconds) && Number.isFinite(p?.latitude) && Math.abs(p.latitude)<=90 &&
     Number.isFinite(p.longitude) && Math.abs(p.longitude)<=180 ? p : null
 }
+function formatRange(metres) {
+  return metres <= 926 ? Math.round(metres)+' metres' : (metres/1852).toFixed(2)+' nautical miles'
+}
 function distance(a,b) {
   const rad=Math.PI/180
   const h=Math.sin((a.latitude-b.latitude)*rad/2)**2+
@@ -84,7 +87,7 @@ function reading(app,text,options={}) {
     if(named&&list.length>1)return reply('Multiple AIS targets have that name.')
     for(const t of list)t.metres=distance(own,t.point)
     const t=list.sort((a,b)=>a.metres-b.metres)[0]
-    const range=t.metres<1852?Math.round(t.metres)+' metres':(t.metres/1852).toFixed(2)+' nautical miles'
+    const range=formatRange(t.metres)
     return reply((closest?'Closest reported target, ':'')+(t.name||'MMSI '+t.mmsi)+' was '+range+' away. Position reported '+t.age+' seconds ago.')
   }
   const phrase=q.replace(/\btemp\b/g,'temperature').replace(/\b(?:saloon|inside)\b/g,'salon')
@@ -103,4 +106,4 @@ function reading(app,text,options={}) {
   }).join(' ')
   return {kind:'reading',answer,instruments:keys.map(k=>temps[k])}
 }
-module.exports={reading,nearbyNames,phrases,instruments}
+module.exports={formatRange,reading,nearbyNames,phrases,instruments}

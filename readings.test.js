@@ -44,3 +44,10 @@ test('Sugar Shack salon sensor 102, freezer and outside shorthand',()=>{
   assert.match(reading(app,'what is the temperature of the freezer').answer,/-18.0/)
   assert.match(reading(app,'outside temp').answer,/25.1/)
 })
+test('AIS distances switch to nautical miles above half a mile',()=>{
+  const {formatRange}=require('./readings')
+  assert.equal(formatRange(925),'925 metres')
+  assert.equal(formatRange(926),'926 metres')
+  assert.equal(formatRange(927),'0.50 nautical miles')
+  assert.equal(formatRange(1389),'0.75 nautical miles')
+})
