@@ -36,3 +36,11 @@ test('temperature paths, independent freezer, freshness and permissions',()=>{
   assert.ok(permission(both,{actions:{'environment.inside.freezer.temperature':false}}))
   assert.match(reading({getSelfPath:()=>leaf(284,301)},'fridge temperature').answer,/stale/)
 })
+test('Sugar Shack salon sensor 102, freezer and outside shorthand',()=>{
+  const app={getSelfPath:k=>leaf({'environment.inside.102.temperature':300.25,
+    'environment.inside.freezer.temperature':255.15,'environment.outside.temperature':298.24}[k])}
+  for(const phrase of ['salon temp','saloon temperature','what is the temperature in the salon','inside temperature'])
+    assert.match(reading(app,phrase).answer,/Salon temperature is 27.1/)
+  assert.match(reading(app,'what is the temperature of the freezer').answer,/-18.0/)
+  assert.match(reading(app,'outside temp').answer,/25.1/)
+})

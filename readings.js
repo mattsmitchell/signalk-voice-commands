@@ -1,6 +1,7 @@
 'use strict'
 const ais = 'navigation.aisTargets'
 const temps = {
+  salon:'environment.inside.102.temperature',
   refrigerator:'environment.inside.refrigerator.temperature',
   freezer:'environment.inside.freezer.temperature',
   outside:'environment.outside.temperature',
@@ -8,11 +9,14 @@ const temps = {
 }
 const instruments = [
   {id:ais,name:'Nearby AIS vessels',detail:'navigation.position'},
-  ...['refrigerator','freezer','outside'].map(name=>({
+  ...['refrigerator','freezer','outside','salon'].map(name=>({
     id:temps[name],name:name+' temperature',detail:temps[name]
   }))
 ]
 const phrases = [
+  'salon temperature','saloon temperature','inside temperature','salon temp','outside temp',
+  'what is the temperature in the salon','what is the temperature inside',
+  'what is the outside temp','what is the salon temperature',
   'what is the closest a i s target','what is the nearest a i s vessel',
   'how far away is the a i s target','how far away is','how far is',
   'what is the temperature of the freezer','what is the temperature of the refrigerator',
@@ -83,9 +87,10 @@ function reading(app,text,options={}) {
     const range=t.metres<1852?Math.round(t.metres)+' metres':(t.metres/1852).toFixed(2)+' nautical miles'
     return reply((closest?'Closest reported target, ':'')+(t.name||'MMSI '+t.mmsi)+' was '+range+' away. Position reported '+t.age+' seconds ago.')
   }
-  const phrase=q.replace(/\bfridge\b/g,'refrigerator').replace(/\bsea\b/g,'water')
-  const match=phrase.match(/^(?:temperature (?:of )?(?:the )?|how cold is (?:the )?)(refrigerator|freezer|outside|water)$/)||
-    phrase.match(/^(refrigerator|freezer|outside|water) temperature$/)
+  const phrase=q.replace(/\btemp\b/g,'temperature').replace(/\b(?:saloon|inside)\b/g,'salon')
+    .replace(/^temperature in (?:the )?salon$/,'salon temperature').replace(/\bfridge\b/g,'refrigerator').replace(/\bsea\b/g,'water')
+  const match=phrase.match(/^(?:temperature (?:of )?(?:the )?|how cold is (?:the )?)(refrigerator|freezer|outside|water|salon)$/)||
+    phrase.match(/^(refrigerator|freezer|outside|water|salon) temperature$/)
   const both=/^(?:what are (?:the )?)?(?:refrigerator and freezer|freezer and refrigerator) temperatures$/.test(phrase)
   if(!match&&!both)return null
   const keys=both?['refrigerator','freezer']:[match[1]]
