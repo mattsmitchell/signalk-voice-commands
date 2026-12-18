@@ -410,7 +410,7 @@ module.exports = (app) => {
       row.lookupPending = true
       const gen = epoch
       if (send) { busy = true; last = now }
-      const lookup=result.kind==='forecast'?features.forecast():musicReading(row, options)
+      const lookup=result.kind==='forecast'?features.forecast(result.forecastPeriod):musicReading(row, options)
       lookup.then(async answer => {
         row.answer = answer
         delete row.lookupPending
@@ -566,5 +566,3 @@ module.exports = (app) => {
   }
   return plugin
 }
-
-
