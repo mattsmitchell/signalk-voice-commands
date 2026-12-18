@@ -30,10 +30,33 @@ That sounded expensive. Let's hear it again.
 Permission to blame the microphone, Captain?`
 const lines=s=>s.split('\n').map(x=>x.trim()).filter(Boolean)
 const clean=s=>String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/\d/g,d=>' '+'zero one two three four five six seven eight nine'.split(' ')[d]+' ').replace(/[^a-z]+/g,' ').trim()
+const forecastPhrases=[
+  'what is the weather forecast','give me the weather briefing','what is the weather today','repeat the morning briefing',
+  'what is tomorrow s weather forecast','what is tomorrow weather forecast',"what is tomorrow's weather forecast",
+  'what is the weather forecast for tomorrow','what is the weather tomorrow','tomorrow s weather','tomorrow weather',
+  'what is the weather like tomorrow','give me tomorrow s weather forecast',
+  'what is the weather like for the next week','what is the weather forecast for the next week',
+  'what is the weather for the next seven days','give me the weekly weather forecast','weekly weather forecast',
+  'weather forecast for next week','weather outlook for the next seven days','seven day forecast','next week weather'
+]
+const forecastFlags={today:[],tomorrow:['--tomorrow'],week:['--week']}
+function forecastIntent(text){
+  // Accept natural word order and Vosk possessives with/without an apostrophe.
+  const query=text.replace(/['’]/g,' ').replace(/ +/g,' ')
+  const prefix='(?:(?:what is|what s|whats|give me|read|tell me|repeat) (?:the |my )?)?'
+  const subject='(?:weather(?: forecast| briefing| outlook)?|forecast)'
+  const tomorrow=new RegExp('^'+prefix+'(?:(?:tomorrow(?: s)? '+subject+')|'+subject+'(?: like)? (?:for )?tomorrow)$')
+  const week=new RegExp('^'+prefix+'(?:(?:weekly|seven day|next week) '+subject+'|'+subject+'(?: like)? (?:for )?(?:the )?next (?:week|seven days))$')
+  if(tomorrow.test(query))return 'tomorrow'
+  if(week.test(query))return 'week'
+  if(/^(?:(?:what is|what s|whats|give me|read|tell me|repeat) (?:the |today s |my )?)?(?:weather(?: forecast| briefing)?|morning (?:weather )?briefing|forecast)(?: for today| today)?$/.test(query))return 'today'
+  return null
+}
 function intent(text){
   if(text==='boaty recognition failure')return {kind:'misheard',answer:'Recognition failed.'}
-  if(/^(?:(?:what is|what's|whats|give me|read|tell me|repeat) (?:the |today s |my )?)?(?:weather(?: forecast| briefing)?|morning (?:weather )?briefing|forecast)(?: for today| today)?$/.test(text))
-    return {kind:'forecast',answer:'Current daily briefing from Boat Weather.'}
+  const forecastPeriod=forecastIntent(text)
+  if(forecastPeriod)
+    return {kind:'forecast',forecastPeriod,answer:'Requested '+forecastPeriod+' briefing from Boat Weather.'}
   const m=text.match(/^play (.+?)(?: (?:from|on) spotify)?$/)
   if(!m||/^(the )?music$/.test(m[1]))return null
   const query=clean(m[1].replace(/^(?:some |the playlist |playlist |something by |music by )/,'').replace(/ music$/,''))
@@ -89,7 +112,7 @@ function create(call=api){
     return loading
   }
   function phrases(o){
-    const tips=['what is the weather forecast','give me the weather briefing','what is the weather today','repeat the morning briefing']
+    const tips=forecastPhrases
     if(!o.musicSearch||!o.music)return tips
     return tips.concat(['play something by','play music by','play some','play the playlist','from spotify','on spotify','play country christmas music from spotify'],
       lines(o.genres??genres).map(clean).filter(s=>s&&s.length<=80).map(s=>'play '+s+' music'),
@@ -143,22 +166,32 @@ function create(call=api){
   }
   return {play,refresh,phrases,joke}
 }
-function spokenWeather(s){
-  return s.trim().replace(/^.*?(?=Here's today's weather, from )/,'')
+function spokenWeather(s,period='today'){
+  const text=s.trim()
+  return (period==='today'?text.replace(/^.*?(?=Here's today's weather, from )/,''):text)
     .replace(/(\d{1,2}(?::\d{2})?)\s*([ap])\.?\s*m\.?(?=\s|$|[,!])/gi,
       (_,time,letter)=>time+' '+letter.toUpperCase()+', M'+(_.endsWith('.')?'.':''))
 }
-async function forecast(){
+async function forecast(period='today',run=promisify(execFile),read=readFile){
   const script='/home/matt/docker/boat-weather/weather.py'
   try{
-    if(!(await readFile(script,'utf8')).includes('--preview'))throw Error()
-    const {stdout}=await promisify(execFile)('/usr/bin/systemd-run',
+    if(!Object.hasOwn(forecastFlags,period))throw Error()
+    const flags=forecastFlags[period]
+    const source=await read(script,'utf8')
+    // Older scripts silently ignore unknown arguments; never return today's
+    // forecast when the user asked for tomorrow or the week.
+    if(!source.includes('--preview')||flags.some(flag=>!source.includes(flag)))throw Error()
+    const {stdout}=await run('/usr/bin/systemd-run',
       ['--quiet','--wait','--pipe','--collect','--uid=matt','--property=RuntimeMaxSec=95s',
        '--property=EnvironmentFile=/home/matt/docker/boat-assistant/secrets.env',
-       '/usr/bin/python3','-B',script,'--preview'],{timeout:100000,maxBuffer:32768})
+       '/usr/bin/python3','-B',script,'--preview',...flags],{timeout:100000,maxBuffer:32768})
     const answer=stdout.trim().replace(/\s+/g,' ')
     if(!answer||answer.length>3000||/token|authorization|traceback/i.test(answer))throw Error()
-    return spokenWeather(answer)
-  }catch{return 'The updated weather briefing is unavailable.'}
+    if(period==='tomorrow'&&!answer.includes("Here's tomorrow's weather, from "))throw Error()
+    if(period==='week'&&!answer.includes("Here's the seven day outlook, including today, from "))throw Error()
+    const speech=spokenWeather(answer,period)
+    if(speech.length>1000)throw Error()
+    return speech
+  }catch{return 'The requested weather briefing is unavailable.'}
 }
-module.exports={spokenWeather,create,intent,forecast,genres,jokes}
+module.exports={spokenWeather,create,intent,forecast,forecastPhrases,genres,jokes}

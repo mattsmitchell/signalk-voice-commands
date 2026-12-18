@@ -16,7 +16,7 @@ Keep live commands off. The guided section saves local WAV and JSON on each Reco
 
 Enable music transport and play requests only if replacing the configured Music Assistant queue is desired. Confirm the configured queue ID and play permission. The separate Spotify option allows external search, including local misses. Music Assistant must already have a working Spotify provider. Test a known playlist first. Up to 300 playlists and 100 favourite artists are requested when enabled and refreshed on vocabulary checks after 24 hours. Cached entries prime recognition. Playback searches the current library. Curated styles are editable. Exact library genre lookup depends on Music Assistant support. No library tags are edited. Search playback is never retried automatically.
 
-Boat Weather is opt-in and specific to the Sugar Shack host. It uses systemd-run under matt with the existing Boat Assistant environment file and weather.py --preview. It requires the Signal K service to be able to start the transient unit. Each request fetches a daily briefing including any available solar outlook. The morning service and lock are untouched. Verify without playback with the command below.
+Boat Weather is opt-in and specific to the Sugar Shack host. It uses systemd-run under matt with the existing Boat Assistant environment file and weather.py --preview. It requires the Signal K service to be able to start the transient unit. Each request fetches a fresh briefing including any available solar outlook. With Boat Weather 0.4.0 installed, say “what is tomorrow’s weather forecast” or “what is the weather like for the next week” (seven calendar days including today). Ordinary weather questions still fetch today. The weekly outlook is for the current GPS position, not a route forecast. Previewing tomorrow or the week requires the corresponding weather.py flag; the bridge refuses unsupported versions rather than silently returning today’s forecast. The morning service and lock are untouched. Verify without playback with the command below.
 
 ```sh
 systemd-run --quiet --wait --pipe --collect --uid=matt \
@@ -24,5 +24,7 @@ systemd-run --quiet --wait --pipe --collect --uid=matt \
   --property=EnvironmentFile=/home/matt/docker/boat-assistant/secrets.env \
   /usr/bin/python3 -B /home/matt/docker/boat-weather/weather.py --preview
 ```
+
+Append `--tomorrow` or `--week` to the preview command to check extended forecasts directly. The new speech phrases are included in the server vocabulary; reload the tablet vocabulary after updating the plugin. Existing weather opt-in and speech settings still apply.
 
 Emma's failure lines require speech enabled and a wake-gated unknown in live mode. Level zero silences these replies. A 30-second cooldown limits repeat responses. A recognized but unsupported command still yields a normal rejection. Dashboard rotation and embedded browser control are outside this release.

@@ -128,3 +128,85 @@ test('cached playlist gets 45s and a timeout never resubmits playback',async t=>
   assert.equal(row.playlistCacheHit,true)
   assert.ok(row.searchMs>=0 && row.playbackMs>=0)
 })
+
+
+test('tomorrow and week requests select distinct forecast periods and vocabulary',()=>{
+  const phrases={
+    'what is tomorrow\'s weather forecast':'tomorrow',
+    'what is tomorrow s weather forecast':'tomorrow',
+    'what is the weather forecast for tomorrow':'tomorrow',
+    'what is the weather like tomorrow':'tomorrow',
+    'what is the weather like for the next week':'week',
+    'what is the weather for the next seven days':'week',
+    'give me the weekly weather forecast':'week',
+    'seven day forecast':'week'
+  }
+  for(const [phrase,period] of Object.entries(phrases)){
+    assert.equal(intent(phrase)?.forecastPeriod,period,phrase)
+  }
+  assert.equal(intent('what is the weather forecast').forecastPeriod,'today')
+  assert.equal(intent('repeat the morning briefing').forecastPeriod,'today')
+  assert.equal(intent('play tomorrow').kind,'selection')
+  assert.equal(intent('what is the weather yesterday'),null)
+  const vocabulary=pack([],{},[],create().phrases({music:false}))
+  for(const phrase of Object.keys(phrases))assert.ok(vocabulary.phrases.includes(phrase),phrase)
+})
+
+test('systemd preview calls correct flags, rejects stale scripts and mismatched output',async()=>{
+  const {forecast}=require('./bosun')
+  const calls=[]
+  const source=async()=>'--preview --tomorrow --week'
+  const run=async(command,args)=>{
+    calls.push([command,args])
+    const stdout=args.includes('--week')?
+      "Let me consult my crystal ball. Here's the seven day outlook, including today, from E C M W F.":args.includes('--tomorrow')?
+      "Attention, Sugar Shack. Here's tomorrow's weather, from G F S. Strong winds.": 
+      "Hello, crew. Here's today's weather, from E C M W F."
+    return {stdout}
+  }
+  assert.equal(await forecast('today',run,source),"Here's today's weather, from E C M W F.")
+  assert.match(await forecast('tomorrow',run,source),/^Attention, Sugar Shack.*tomorrow/)
+  assert.match(await forecast('week',run,source),/^Let me consult my crystal ball/)
+  assert.deepEqual(calls.map(c=>c[1].slice(c[1].indexOf('--preview'))),[
+    ['--preview'],['--preview','--tomorrow'],['--preview','--week']
+  ])
+  assert.ok(calls.every(c=>c[0]==='/usr/bin/systemd-run'&&c[1].includes('--uid=matt')))
+  const unavailable='The requested weather briefing is unavailable.'
+  assert.equal(await forecast('week',run,async()=>'--preview'),unavailable)
+  assert.equal(calls.length,3)
+  assert.equal(await forecast('invalid',run,source),unavailable)
+  assert.equal(await forecast('week',async()=>({stdout:"Here's today's weather, from G F S."}),source),unavailable)
+  assert.equal(await forecast('tomorrow',async()=>{throw Error('failed')},source),unavailable)
+})
+
+test('voice PUT passes selected horizon and retains opt-in',async t=>{
+  const fs=require('node:fs')
+  const dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'voice-weather-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const features=require('./bosun')
+  const calls=[]
+  t.mock.method(features,'forecast',async period=>{calls.push(period);return 'Forecast '+period+'.'})
+  let put
+  const plugin=require('./index')({
+    registerActionHandler:(ctx,path,fn)=>{put=fn},
+    getDataDirPath:()=>dir,
+    getSelfPath:()=>undefined
+  })
+  plugin.start({weather:false,speak:false})
+  assert.equal(put('vessels.self','voice.command',{text:'what is tomorrow s weather forecast',id:'disabled'}).statusCode,403)
+  plugin.stop()
+  plugin.start({weather:true,speak:false})
+  for(const [id,text,period] of [
+    ['tomorrow','what is tomorrow s weather forecast','tomorrow'],
+    ['week','what is the weather like for the next week','week'],
+    ['today','what is the weather forecast','today']
+  ]){
+    let resolve
+    const done=new Promise(r=>{resolve=r})
+    const result=put('vessels.self','voice.command',{text,id},resolve)
+    assert.equal(result.statusCode,202)
+    assert.equal((await done).message,'Forecast '+period+'.')
+  }
+  assert.deepEqual(calls,['tomorrow','week','today'])
+  plugin.stop()
+})

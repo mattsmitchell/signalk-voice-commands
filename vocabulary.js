@@ -107,9 +107,11 @@ function pack(devices,options,names=[],extras=[]) {
   }
   for(const phrase of (options.voicePhrases??defaults.join('\n')).split('\n')) phrases.add(words(phrase))
   for(const item of require('./readings').phrases) phrases.add(item)
+  for(const item of require('./bosun').forecastPhrases) phrases.add(words(item))
   phrases.delete('')
   let size=Buffer.byteLength(JSON.stringify([...phrases]))
   for(const name of [...names,...extras]){
+    if(phrases.has(name))continue
     if(phrases.size>=1800 || size+name.length+3>62000)break
     phrases.add(name)
     size+=name.length+3
