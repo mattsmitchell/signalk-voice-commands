@@ -563,3 +563,90 @@ test('Day Cruising accepts spoken and joined names and retains explicit grants',
   for (const text of ['active day cruising mode', 'engage they cruising', 'activate day'])
     assert.equal(ask(text), null)
 })
+
+test('exact uppercase circuit words also match independently spelled acronyms', () => {
+  const { interpret } = require('./interpret')
+  const { permission } = require('./controls')
+  const lamp = { switch: { state: { value: false }, brightness: { value: 0 } } }
+  const root = {
+    SSB_Operation: lamp,
+    VHF: lamp,
+    AIS: lamp,
+    DC_USB_Outlet: lamp,
+    LED_Salon_Lights: lamp,
+    Stbd_Helm_GPS_Receptacle: lamp,
+    Galley_Stove_Light: lamp,
+    Solar_Port: lamp,
+  }
+  const app = { getSelfPath: () => root }
+  const ask = text => interpret(app, text)
+  for (const [phrase, slug, value] of [
+    ['turn on S S B operation', 'SSB_Operation', true],
+    ['turn off ssb operation', 'SSB_Operation', false],
+    ['switch s s b operation off', 'SSB_Operation', false],
+    ['turn on v h f', 'VHF', true],
+    ['turn VHF off', 'VHF', false],
+    ['turn on a i s', 'AIS', true],
+    ['turn on d c USB outlet', 'DC_USB_Outlet', true],
+    ['turn on DC u s b outlet', 'DC_USB_Outlet', true],
+    ['turn on d c u s b outlet', 'DC_USB_Outlet', true],
+    ['turn on dc usb outlet', 'DC_USB_Outlet', true],
+    ['turn on l e d salon light', 'LED_Salon_Lights', true],
+    ['turn on stbd helm g p s receptacle', 'Stbd_Helm_GPS_Receptacle', true],
+  ]) {
+    const result = ask(phrase)
+    assert.equal(result?.kind, 'switch', phrase)
+    assert.equal(result.slug, slug, phrase)
+    assert.equal(result.value, value, phrase)
+    assert.match(permission(result, {}), /disabled/, phrase)
+    assert.equal(permission(result, { circuits: [{ slug, enabled: true }] }), '', phrase)
+  }
+  const dim = ask('dim l e d salon lights to fifty percent')
+  assert.equal(dim.slug, 'LED_Salon_Lights')
+  assert.equal(dim.field, 'brightness')
+  assert.equal(dim.value, 0.5)
+  assert.match(permission(dim, { circuits: [{ slug: dim.slug, enabled: true }] }), /dimming disabled/)
+  assert.equal(ask('is the s s b operation on').answer, 'SSB Operation is off.')
+  for (const phrase of [
+    'turn on g p s', // No standalone GPS circuit; a qualified receptacle is not a match.
+    'turn on s s b', // Short spoken alias does not become a write alias.
+    'turn on v h',
+    'turn on galley light', // Never drop a qualifier.
+    'turn on s o l a r port', // Ordinary mixed-case names aren't acronyms.
+    'turn on sol ar port', // Never join arbitrary words.
+  ]) assert.equal(ask(phrase), null, phrase)
+})
+
+test('acronym alias collisions remain ambiguous even with an exact named match', () => {
+  const { interpret } = require('./interpret')
+  const lamp = { switch: { state: { value: false } } }
+  const app = { getSelfPath: () => ({ SSB_Operation: lamp, S_S_B_Operation: lamp }) }
+  assert.equal(interpret(app, 'turn on s s b operation'), null)
+  assert.equal(interpret(app, 'turn on ssb operation').slug, 'SSB_Operation')
+})
+
+test('spelled acronym writes use the original exact slug and permission', async t => {
+  const dir = fs.mkdtempSync('/tmp/voice-acronym-')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const lamp = { switch: { state: { value: false } } }
+  const calls = []
+  let handler
+  const plugin = require('./')({
+    getDataDirPath: () => dir,
+    getSelfPath: () => ({ SSB_Operation: lamp, VHF: lamp }),
+    registerActionHandler: (c, k, h) => { handler = (v, cb) => h(c, k, v, cb) },
+    putSelfPath: async (...args) => {
+      calls.push(args)
+      return { state: 'COMPLETED', statusCode: 200 }
+    }
+  })
+  plugin.start({ circuits: [{ slug: 'SSB_Operation', enabled: true }] })
+  t.after(() => plugin.stop())
+  const v = text => ({ id: text.replaceAll(" ", "-"), issuedAt: new Date().toISOString(), text })
+  assert.equal(handler(v('turn on v h f')).statusCode, 403)
+  const reply = await new Promise(resolve => {
+    assert.equal(handler(v('turn on s s b operation'), resolve).statusCode, 202)
+  })
+  assert.equal(reply.statusCode, 200)
+  assert.deepEqual(calls, [['electrical.czone.SSB_Operation.switch.state', true, undefined, 'signalk-czone']])
+})

@@ -1,5 +1,6 @@
 const seed = require('./spoken.json')
 const { questions } = require('./questions')
+const { cleanName, spellAcronyms } = require('./equipment-names')
 const key = s => s.toLowerCase().replace(/[^a-z0-9]/g,"")
 const words = s => s.toLowerCase().replace(/[^a-z' ]/g,' ').trim().replace(/ +/g,' ')
 const defaults = [...new Set([...questions.flat(), ...`what music is playing
@@ -109,8 +110,20 @@ function pack(devices,options,names=[],extras=[]) {
   for(const item of require('./readings').phrases) phrases.add(item)
   for(const item of require('./bosun').forecastPhrases) phrases.add(words(item))
   phrases.delete('')
+  // Exact spelled equipment names also help the speech grammar recognise commands
+  // for discovered acronyms that were absent from the static marine vocabulary.
+  const acronymPhrases = []
+  for (const d of devices) {
+    const label = d.name || cleanName(d.slug)
+    const plain = words(label)
+    const spelled = words(spellAcronyms(label))
+    if (!spelled || spelled === plain) continue
+    acronymPhrases.push(spelled)
+    if (d.kind === 'circuit') acronymPhrases.push('turn on '+spelled, 'turn off '+spelled)
+  }
   let size=Buffer.byteLength(JSON.stringify([...phrases]))
-  for(const name of [...names,...extras]){
+  const spokenEquipment=acronymPhrases.filter(name=>/^[a-z][a-z ']{0,119}$/.test(name))
+  for(const name of [...spokenEquipment,...names,...extras]){
     if(phrases.has(name))continue
     if(phrases.size>=1800 || size+name.length+3>62000)break
     phrases.add(name)

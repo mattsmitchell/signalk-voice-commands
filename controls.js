@@ -1,3 +1,5 @@
+const { matchesEquipmentName } = require('./equipment-names')
+
 function volumePattern(direction, synonym) {
   const target = '(?:the )?(?:music|stereo|volume)'
   return new RegExp(
@@ -95,13 +97,13 @@ function control(text, equipment, aliases, normalize, modes = []) {
   const devices = equipment()
   if(target.replace(/ /g,'')==='watermaker' &&
      devices.some(d=>d.slug?.toLowerCase().replace(/[^a-z]/g,'')==='watermakerzion'))return null
-  let hits = devices.filter((e) => normalize(e.name) === target)
+  let hits = devices.filter((e) => matchesEquipmentName(e.name, target, normalize))
   // Only vary a final light/lights. Never drop a qualifier like "stove".
   if (!hits.length && !names.size && /\blights?$/.test(target)) {
     const alternate = target.endsWith('lights')
       ? target.slice(0, -1)
       : target + 's'
-    hits = devices.filter((e) => normalize(e.name) === alternate)
+    hits = devices.filter((e) => matchesEquipmentName(e.name, alternate, normalize))
   }
   if (hits.length !== 1) return null
   const circuit = hits[0]

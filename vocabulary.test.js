@@ -12,6 +12,7 @@ test('Marine vocabulary download, preview and permission separation',async t=>{
   root.Navigation_Lights.switch.state.value=false
   root.Watermaker_Z_ion.switch.state.value=false
   root.Extra_Lamp={switch:{state:{value:false}}}
+  root.NMEA_USB_Outlet={switch:{state:{value:false}}}
   const plugin=require('./index')({getDataDirPath:()=>dir,registerActionHandler(){},
     getSelfPath:key=>key==='electrical.czone'?root:undefined})
   const routes={}
@@ -26,9 +27,14 @@ test('Marine vocabulary download, preview and permission separation',async t=>{
   assert.equal(pack.schema,1)
   assert.ok(JSON.stringify(pack).length<65000)
   assert.ok(pack.phrases.every(s=>/^[a-z][a-z ']{0,119}$/.test(s)))
-  for(const s of ['v h f','a i s','s s b operation','what music is playing','extra lamp','cerbo','radio'])
+  for(const s of ['v h f','a i s','s s b operation','what music is playing','extra lamp','cerbo','radio','n m e a u s b outlet','turn on n m e a u s b outlet','turn off n m e a u s b outlet'])
     assert.ok(pack.phrases.includes(s),s)
   const ask=text=>get('/preview',text)
+  const ssb=await ask('turn on s s b operation')
+  assert.equal(ssb.kind,'switch')
+  assert.equal(ssb.slug,'SSB_Operation')
+  assert.match(ssb.answer,/Voice switching disabled/)
+  assert.equal((await ask('turn off v h f')).slug,'VHF')
   for(const [phrase,expected] of Object.entries({
     'is the freezer on':'Freezer is on','is the refrigerator on':'Refrigerator is on',
     'is the v h f on':'VHF is on','is a i s on':'AIS is on','is the cerbo on':'Victron GX is on',

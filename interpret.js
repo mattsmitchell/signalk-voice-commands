@@ -1,5 +1,6 @@
 const { canonical, special, questions } = require('./questions')
 const { control } = require('./controls')
+const { cleanName, matchesEquipmentName } = require('./equipment-names')
 const normalize = (s) =>
   s
     .toLowerCase()
@@ -146,7 +147,6 @@ function query(app, text) {
         : 'Battery current is near zero.'
   return label + ' ' + x.toFixed(places) + ' ' + unit + '.'
 }
-const cleanName = (s) => s.replace(/[_-]+/g, ' ').trim()
 function equipment(app) {
   const root = app.getSelfPath('electrical.czone') || {}
   function scan(group, kind) {
@@ -260,11 +260,12 @@ function interpret(app, input, aliases = [], modes = [], options = {}) {
     if (names.size > 1) return null
     const name = names.size ? [...names][0] : target[1]
     const devices = equipment(app)
-    let hits = devices.filter((e) => normalize(e.name) === name)
+    let hits = devices.filter((e) => matchesEquipmentName(e.name, name, normalize))
     if (!hits.length && !names.size) {
       const singular = (s) => s.replace(/\blights\b/g, 'light')
       const key = singular(name)
-      hits = devices.filter((e) => singular(normalize(e.name)) === key)
+      hits = devices.filter((e) => singular(normalize(e.name)) === key ||
+        matchesEquipmentName(e.name.replace(/\blights\b/gi, "light"), key, normalize))
       if (!hits.length && key.endsWith(' light')) {
         const prefix = key.slice(0, -5)
         hits = devices.filter((e) => {
