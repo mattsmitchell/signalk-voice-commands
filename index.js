@@ -9,6 +9,7 @@ const done = (statusCode, message) => ({
   message,
 })
 const { normalize, interpret, equipment } = require('./interpret')
+const { spellSpeechAcronyms } = require('./equipment-names')
 const { permission, musicBody } = require('./controls')
 // Read-only stereo queries; never resolve these into transport actions.
 function musicQuestion(text) {
@@ -283,7 +284,7 @@ module.exports = (app) => {
     const music = isMusic(row)
     const headers = { 'Content-Type': 'application/json' }
     if (music) headers.Authorization = 'Bearer ' + process.env.MA_TOKEN.trim()
-    const body = music ? musicBody(row, options) : { text: row.answer }
+    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(row.answer) }
     const result = await fetch(
       music ? 'http://127.0.0.1:8095/api' : base + '/say',
       {

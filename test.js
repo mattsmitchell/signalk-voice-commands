@@ -650,3 +650,39 @@ test('spelled acronym writes use the original exact slug and permission', async 
   assert.equal(reply.statusCode, 200)
   assert.deepEqual(calls, [['electrical.czone.SSB_Operation.switch.state', true, undefined, 'signalk-czone']])
 })
+
+test('speech formatting spells complete uppercase words but preserves punctuation and ordinary names', () => {
+  const { spellSpeechAcronyms } = require('./equipment-names')
+  const plain = 'VHF is on. SSB Operation, AIS/GPS and USB are off. 120V, A M, Port-side, Vhf.'
+  const spoken = 'V H F is on. S S B Operation, A I S/G P S and U S B are off. 120V, A M, Port-side, Vhf.'
+  assert.equal(spellSpeechAcronyms(plain), spoken)
+  assert.equal(spellSpeechAcronyms(spoken), spoken)
+})
+
+test('Boaty sends spelled acronyms only to Emma without changing the displayed reply or history', async (t) => {
+  const dir = fs.mkdtempSync('/tmp/boaty-speech-')
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const routes = {}
+  const root = { VHF: { switch: { state: { value: true } } } }
+  let handler
+  const plugin = require('./')({
+    getDataDirPath: () => dir,
+    registerActionHandler: (ctx, key, h) => { handler = (v) => h(ctx, key, v) },
+    getSelfPath: (key) => key === 'electrical.czone' ? root : undefined
+  })
+  plugin.registerWithRouter({get:(key, h)=>routes[key]=h})
+  let spoken
+  t.mock.method(global, 'fetch', async (url, opt) => {
+    if (url.endsWith('/status')) return { ok: true, json: async () => ({ busy: false }) }
+    assert.ok(url.endsWith('/say'))
+    spoken = JSON.parse(opt.body)
+    return { ok: true, json: async () => ({ status: 'ok', cached: true }) }
+  })
+  plugin.start({ speak: true })
+  t.after(() => plugin.stop())
+  const reply = handler({ id: 'vhf-readback', text: 'is the v h f on' })
+  assert.equal(reply.message, 'VHF is on.')
+  await new Promise(setImmediate)
+  assert.deepEqual(spoken, { text: 'V H F is on.' })
+  routes['/history']({}, {json:(rows) => assert.equal(rows.find(r=>r.id==='vhf-readback').answer, 'VHF is on.')})
+})
