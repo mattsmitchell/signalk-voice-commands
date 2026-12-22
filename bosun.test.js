@@ -62,7 +62,8 @@ test('unknown speech has no operation and replies respect cooldown',()=>{
 })
 test('forecast preserves warnings and separates A M and P M',()=>{
   assert.equal(intent('what is the weather forecast').kind,'forecast')
-  assert.equal(spokenWeather("Morning, Sugar Shack. Here's today's weather, from GFS. Rain at 8 AM and 3 P M. Strong winds."),"Here's today's weather, from GFS. Rain at 8 A, M and 3 P, M. Strong winds.")
+  assert.equal(spokenWeather("Morning, Sugar Shack. Here's today's weather, from GFS. Rain at 8 AM and 3 P M. Strong winds."),"Here's today's weather, from GFS. Rain at 8 A M and 3 P M. Strong winds.")
+  assert.equal(spokenWeather("I am expecting rain at 9:30am, clearing by 2 P, M.", "tomorrow"), "I am expecting rain at 9:30 A M, clearing by 2 P M.")
 })
 for(const timeout of [false,true])test('voice PUT sends once, no announcement on '+(timeout?'timeout':'success'),async t=>{
   const fs=require('node:fs')

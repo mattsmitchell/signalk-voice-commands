@@ -169,8 +169,8 @@ function create(call=api){
 function spokenWeather(s,period='today'){
   const text=s.trim()
   return (period==='today'?text.replace(/^.*?(?=Here's today's weather, from )/,''):text)
-    .replace(/(\d{1,2}(?::\d{2})?)\s*([ap])\.?\s*m\.?(?=\s|$|[,!])/gi,
-      (_,time,letter)=>time+' '+letter.toUpperCase()+', M'+(_.endsWith('.')?'.':''))
+    .replace(/(\d{1,2}(?::\d{2})?)\s*([ap])[.,]?\s*m\.?(?=\s|$|[,!])/gi,
+      (_,time,letter)=>time+' '+letter.toUpperCase()+' M'+(_.endsWith('.')?'.':''))
 }
 async function forecast(period='today',run=promisify(execFile),read=readFile){
   const script='/home/matt/docker/boat-weather/weather.py'
