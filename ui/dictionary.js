@@ -53,7 +53,7 @@ function render(){
     }
     add(desc,'b',e.phrase)
     add(desc,'span','→ '+e.command)
-    add(desc,'small',[e.origin,e.category,e.status==='approved'&&!e.enabled?'disabled':e.status,
+    add(desc,'small',[e.origin,e.category,e.score!=null?'Score '+e.score+'/100':'',e.created?new Date(e.created).toLocaleDateString():'',e.status==='approved'&&!e.enabled?'disabled':e.status,
       e.type==='phrase'?(e.useCount||0)+' uses':'status names',e.lastUsed?new Date(e.lastUsed).toLocaleString():''].filter(Boolean).join(' · '))
     const button=(label,act)=>{add(row,'button',label).onclick=act}
     button(e.status==='approved'&&e.enabled?'Edit':'Review',()=>edit(e))

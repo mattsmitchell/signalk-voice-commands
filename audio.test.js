@@ -1,0 +1,106 @@
+'use strict'
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const {Readable}=require('node:stream')
+const {randomUUID}=require('node:crypto')
+function fixture(t,whisper,settings={}){
+  const key=process.env.GROQ_API_KEY
+  process.env.GROQ_API_KEY='mock'
+  const dir=fs.mkdtempSync('/tmp/voice-audio-')
+  const routes={},calls=[],writes=[]
+  let put
+  const plugin=require('./index')({getDataDirPath:()=>dir,registerActionHandler:(_,p,f)=>put=f,
+    getSelfPath:k=>k==='electrical.czone'?{Salon_Lights:{switch:{state:{value:true}}}}:undefined,
+    putSelfPath:(...args)=>{writes.push(args);return {state:'COMPLETED',statusCode:200}}})
+  const options={audioMode:'compare',circuits:[{slug:'Salon_Lights',enabled:true}],...settings}
+  const get=(p,f)=>routes[p]=f
+  plugin.registerWithRouter({get,access:role=>{assert.equal(role,'readwrite');return {get,post:get}}})
+  plugin.start(options)
+  t.after(()=>{plugin.stop();fs.rmSync(dir,{recursive:true,force:true})
+    if(key===undefined)delete process.env.GROQ_API_KEY
+    else process.env.GROQ_API_KEY=key})
+  t.mock.method(global,'fetch',async(url,opts)=>{
+    calls.push(url)
+    if(url.endsWith('/transcriptions')){
+      if(!whisper)throw Error('offline')
+      return Response.json({text:whisper})
+    }
+    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({label:'solar production',score:98})}}]})
+  })
+  async function send(text,id=randomUUID(),bad=false){
+    const wav=Buffer.alloc(3244)
+    wav.write('RIFF');wav.writeUInt32LE(3236,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16)
+    wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(bad?8000:16000,24)
+    wav.writeUInt32LE(32000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34)
+    wav.write('data',36);wav.writeUInt32LE(3200,40)
+    const body=new FormData()
+    body.append('command',JSON.stringify({id,text,issuedAt:new Date().toISOString(),deviceId:'tablet',decodeMs:87}))
+    body.append('audio',new Blob([wav],{type:'audio/wav'}),'command.wav')
+    const response=new Response(body)
+    const bytes=Buffer.from(await response.arrayBuffer())
+    const req=Readable.from([bytes])
+    req.headers={'content-type':response.headers.get('content-type'),'content-length':bytes.length,authorization:'Bearer mock'}
+    return routes['/audio'](req,{status(){return this},json:v=>v})
+  }
+  return {send,writes,calls,read:p=>routes[p]({},{json:v=>v}),restart(){plugin.stop();plugin.start(options)},
+    local:text=>put('vessels.self','voice.command',{text,id:randomUUID(),issuedAt:new Date().toISOString(),deviceId:'tablet'})}
+}
+test('Whisper rescues a question, auto learns only clean phrase, works offline after restart',async t=>{
+  const phrase='how much sunshine are we harvesting'
+  const f=fixture(t,'Hey Bosun, '+phrase+'?',{aiMode:'answer',autoLearn:true})
+  const before=f.read('/vocabulary').revision
+  const result=await f.send('how much songs shine are we hard listening')
+  assert.equal(result.statusCode,200)
+  assert.equal(f.read('/history')[0].recording.winner,'Whisper')
+  assert.equal(f.read('/history')[0].autoLearned,true)
+  assert.notEqual(f.read('/vocabulary').revision,before)
+  assert.ok(f.read('/vocabulary').phrases.includes(phrase))
+  assert.ok(!f.read('/vocabulary').phrases.includes('how much songs shine are we hard listening'))
+  f.restart()
+  delete process.env.GROQ_API_KEY
+  assert.equal(f.local(phrase).statusCode,200)
+  assert.equal(f.calls.length,2)
+})
+test('matching action dispatches once even with concurrent duplicate',async t=>{
+  const f=fixture(t,'Turn the salon lights on.')
+  const id=randomUUID()
+  const results=await Promise.all([f.send('turn on salon lights',id),f.send('turn on salon lights',id)])
+  assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,409])
+  assert.equal(f.writes.length,1)
+  assert.equal(f.calls.length,1)
+})
+test('conflicting actions and Whisper-only actions cannot switch',async t=>{
+  const f=fixture(t,'Turn off salon lights.')
+  assert.equal((await f.send('turn on salon lights')).statusCode,422)
+  assert.equal((await f.send('[unk]')).statusCode,422)
+  assert.equal(f.writes.length,0)
+})
+test('local and fallback never upload resolved readings',async t=>{
+  const f=fixture(t,null,{audioMode:'fallback'})
+  assert.equal((await f.send('wind speed')).statusCode,200)
+  assert.equal((await f.send('wind speed',randomUUID(),true)).statusCode,400)
+  assert.equal(f.calls.length,0)
+})
+test('Whisper failure retains local reading',async t=>{
+  const f=fixture(t,null)
+  assert.equal((await f.send('wind speed')).statusCode,200)
+  assert.equal(f.read('/history')[0].recording.error,'Unavailable')
+})
+test('Whisper rescue respects instrument permissions',async t=>{
+  const f=fixture(t,'Wind speed',{actions:{'environment.wind.speedTrue':false}})
+  assert.equal((await f.send('[unk]')).statusCode,403)
+})
+test('already understood Whisper wording enters grammar without another cloud call',async t=>{
+  const phrase='how cold is the refrigerator'
+  const f=fixture(t,phrase,{autoLearn:true,aiMode:'answer'})
+  assert.equal((await f.send('how cold is [unk]')).statusCode,200)
+  assert.ok(f.read('/vocabulary').phrases.includes(phrase))
+  assert.equal(f.calls.length,1)
+})
+test('opt out keeps both recordings and model calls local',async t=>{
+  const f=fixture(t,'wind speed',{audioMode:'local'})
+  assert.equal((await f.send('wind speed')).statusCode,200)
+  assert.equal(f.calls.length,0)
+  assert.equal(f.read('/history')[0].recording.whisper,undefined)
+})

@@ -1,4 +1,5 @@
 'use strict'
+const audio=require('./audio')
 const assist=require('./assist')
 const learning=require('./dictionary')
 const { questions, suggest } = require('./questions')
@@ -78,6 +79,9 @@ const vocabulary = require('./vocabulary')
 const schema = {
   type: 'object',
   properties: {
+    audioMode:{type:'string',enum:['local','fallback','compare','preferred'],default:'local',title:'Command audio'},
+    autoLearn:{type:'boolean',default:false,title:'Automatically learn high scoring readings'},
+    aiContext:{type:'string',maxLength:500,title:'Groq terminology'},
     aiMode:{type:'string',enum:['off','review','answer'],default:'off',title:'Groq interpretation'},
     aiThreshold:{type:'integer',minimum:80,maximum:100,default:95,title:'Minimum score for spoken answers'},
     learning:{type:'boolean',default:true,title:'Collect translation suggestions'},
@@ -249,8 +253,8 @@ module.exports = (app) => {
     if(entry.binding && entry.binding!==JSON.stringify([result.kind,result.slug,result.op,result.value,result.query]))return null
     return {...result,dictionaryId:entry.id}
   }
-  function learn(text,correction){
-    try{return dictionary.observe(text,correction)}
+  function learn(text,correction,ai){
+    try{return dictionary.observe(text,correction,ai)}
     catch{app.error('Unable to save learning suggestion')}
   }
   function reminder(entry){
@@ -338,6 +342,27 @@ module.exports = (app) => {
       row.ttsMs = Math.round(data.tts_seconds * 1000)
     return data?.status === 'ok' ? 'Confirmed' : 'Unconfirmed'
   }
+  function grammarRoom(text){
+    const pack=vocabulary.pack(equipment(app),{...options,dictionaryPhrases:[...options.dictionaryPhrases,text]})
+    return !pack.error&&pack.phrases.includes(text)
+  }
+  function learnKnownReading(row){
+    const text=row.text
+    if(row.recording?.winner!=='Whisper'||!options.autoLearn||options.learning===false||
+      options.aiMode!=='answer'||dictionary.lookup(text)||!assist.eligible(text)||
+      !['reading','solar'].includes(row.kind)||row.instrument==='navigation.aisTargets'||
+      (!row.instrument&&!row.instruments&&row.kind!=='solar'))return
+    const pack=vocabulary.pack(equipment(app),options)
+    if(pack.error||pack.phrases.includes(text)||!grammarRoom(text))return
+    const proposal=learn(text,text,{approve:true,feed:true,category:'Whisper readings',
+      binding:JSON.stringify([row.kind,row.slug,row.op,row.value,row.query])})
+    if(proposal?.enabled){
+      options=dictionary.options()
+      row.dictionaryId=proposal.id
+      row.autoLearned=true
+      try{save()}catch{app.error('Unable to record vocabulary addition')}
+    }
+  }
   let nextAI=0
   function askAI(text,id,callback){
     const gen=epoch,started=Date.now()
@@ -348,7 +373,7 @@ module.exports = (app) => {
     nextAI=started+10000
     const current=()=>active&&epoch===gen&&rows.includes(row)
     async function resolve(){
-      const ai=await assist.classify(text)
+      const ai=await assist.classify(text,options.aiContext)
       if(!current())return done(503,'Request interrupted')
       row.ai={...ai,ms:Date.now()-started}
       delete row.lookupPending
@@ -358,11 +383,20 @@ module.exports = (app) => {
       if(!reading||!['reading','solar'].includes(reading.kind)||permission(reading,options)||
         (ai.label==='battery status'&&options.actions?.['electrical.batteries.0.current']===false))
         return done(422,row.answer)
-      const proposal=learn(text,ai.label)
-      if(!proposal)return done(422,row.answer)
-      row.learningSuggestion=text
       const min=Number.isInteger(options.aiThreshold)&&options.aiThreshold>=80?options.aiThreshold:95
       const answer=options.aiMode==='answer'&&ai.score>=min
+      const target=parse(ai.label)
+      const approve=answer&&options.autoLearn===true&&(!row.recording||row.recording.winner==='Whisper'||row.recording.winner==='Agreement')&&target&&['reading','solar'].includes(target.kind)&&
+        !permission(target,options)&&audio.signature(target)===audio.signature(reading)&&!parse(text)
+      const feed=approve&&grammarRoom(text)
+      const proposal=learn(text,ai.label,{score:ai.score,approve,feed,
+        binding:approve?JSON.stringify([target.kind,target.slug,target.op,target.value,target.query]):null})
+      if(proposal?.enabled){
+        options=dictionary.options()
+        row.autoLearned=true
+        row.dictionaryId=proposal.id
+      }else if(proposal)row.learningSuggestion=text
+      else if(!answer)return done(422,row.answer)
       row.answer=answer?'Assuming you mean '+ai.label+'. '+reading.answer:
         'Awaiting approval in Voice settings: '+ai.label
       if(answer){row.kind='reading';row.code=200;row.delivery='Off'}
@@ -393,7 +427,61 @@ module.exports = (app) => {
     }).catch(()=>app.error('Unable to finish interpretation'))
     return {state:'PENDING',statusCode:202}
   }
-  function handle(_ctx, route, value, callback) {
+  const pendingAudio=new Set()
+  let uploading=0
+  async function acceptAudio(req,res){
+    const reply=result=>res.status(result.statusCode).json(result)
+    if(!active||uploading>=3)return reply(done(503,'Unavailable'))
+    uploading++
+    let held
+    const gen=epoch
+    try{
+      const {wav,info,value}=await audio.unpack(req)
+      const id=value.id
+      if(!active||gen!==epoch)return reply(done(503,'Stopped'))
+      if(pendingAudio.has(id)||rows.some(r=>r.id===id))return reply(done(409,'ID already used'))
+      held=id
+      pendingAudio.add(id)
+      const text=info.vosk
+      let local=text.includes('[unk]')?null:utterance(text)
+      const mode=options.audioMode||'local'
+      const snapshot=options
+      info.mode=mode
+      info.winner='Vosk'
+      if(mode==='compare'||mode==='preferred'||(mode==='fallback'&&!local)){
+        Object.assign(info,await audio.transcribe(wav,options))
+        if(!active||gen!==epoch)return reply(done(503,'Stopped'))
+        if(snapshot!==options)return reply(done(409,'Settings changed. Please repeat.'))
+        local=text.includes('[unk]')?null:utterance(text)
+        const other=info.whisper&&utterance(info.whisper)
+        const usable=other&&['reading','solar','summary'].includes(other.kind)
+        if(local&&other&&(audio.signature(local)!==audio.signature(other)||(!isAction(local)&&local.answer!==other.answer&&(!local.instrument&&!local.instruments&&local.kind!=='solar')))){
+          info.conflict=true
+        }else if(!local&&other&&isAction(other)){
+          info.conflict=true
+        }else if((!local||mode==='preferred'&&usable)&&info.whisper&&
+          (usable||!other&&assist.eligible(info.whisper))&&!dictionary.lookup(text)&&!missingCircuit(text)){
+          value.text=info.whisper
+          info.winner='Whisper'
+        }else if(local&&other)info.winner='Agreement'
+        else if(local&&isAction(local)&&info.whisper&&!other)info.conflict=true
+      }
+      if(info.conflict)info.winner='Conflict'
+      if(value.text.includes('[unk]'))value.text='boaty recognition failure'
+      const result=await new Promise(resolve=>{
+        const timer=setTimeout(()=>resolve(done(504,'Check history. Do not repeat.')),100000)
+        const finish=result=>{clearTimeout(timer);resolve(result)}
+        const initial=processCommand('vessels.self','voice.command',value,finish,info)
+        if(initial.state!=='PENDING')finish(initial)
+      })
+      return reply(result)
+    }catch{return reply(done(400,'Audio request failed. Check History before retrying.'))}
+    finally{uploading--;if(held)pendingAudio.delete(held)}
+  }
+  function handle(ctx,route,value,callback){
+    return processCommand(ctx,route,value,callback)
+  }
+  function processCommand(_ctx, route, value, callback, recording) {
     if (!active) return done(503, 'Stopped')
     const obj = typeof value === 'string' ? { text: value } : value
     const id = obj?.id ?? randomUUID(),
@@ -406,6 +494,7 @@ module.exports = (app) => {
       (device !== null && (typeof device !== 'string' || device.length > 100))
     )
       return done(400, 'Invalid command')
+    if(!recording&&pendingAudio.has(id))return done(409,'Audio transaction in progress')
     const text = normalize(obj.text),
       prior = rows.find((r) => r.id === id)
     if (prior) {
@@ -433,6 +522,7 @@ module.exports = (app) => {
       const row = {
         id,
         claimedDeviceId: device,
+        recording,
         route,
         text,
         at: new Date(now).toISOString(),
@@ -450,10 +540,12 @@ module.exports = (app) => {
       }
       return done(code, answer)
     }
+    if(recording?.winner==='Whisper'&&result&&isAction(result))return reject(422,'Whisper cannot authorise actions')
+    if(recording?.conflict)return reject(422,'Different interpretations. Please repeat the command.')
     const train=options.learning!==false && route==='voice.command' && obj.id && obj.issuedAt &&
       device && device!=='web-console' && text && !text.includes('[unk]') && text!=='boaty recognition failure'
     if (!result){
-      const pending=train && !missingCircuit(text) && learn(text)
+      const pending=train && !missingCircuit(text) && !(recording?.winner==='Whisper'&&['review','answer'].includes(options.aiMode)&&assist.eligible(text)) && learn(text)
       const response=reject(422, pending?'Awaiting approval in Voice settings: '+pending.command:
         missingCircuit(text) || 'Unknown or ambiguous phrase')
       if(response.statusCode===422){
@@ -499,6 +591,7 @@ module.exports = (app) => {
       text,
       at: new Date(now).toISOString(),
       ...result,
+      recording,
       delivery: send ? 'Pending' : 'Off',
     }
     const before = rows
@@ -509,7 +602,8 @@ module.exports = (app) => {
       rows = before
       return done(503, 'History unavailable')
     }
-    dictionary.used(result.dictionaryId)
+    learnKnownReading(row)
+    dictionary.used(row.dictionaryId)
     // A correction can propose a reading. Never repeat or replay the second request.
     if(train && !action && !['probe','notice','misheard','clarification','test'].includes(result.kind)){
       const prev=before.find(p=>p.claimedDeviceId===device)
@@ -621,6 +715,7 @@ module.exports = (app) => {
     const download = typeof router.access === 'function'
       ? router.access('readwrite')
       : router
+    if(typeof router.access==='function')download.post?.('/audio',acceptAudio)
     download.get('/vocabulary', (_req,res)=>{
       bosun.refresh(options)
       const names=readings.nearbyNames(app,options)

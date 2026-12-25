@@ -1,4 +1,4 @@
-# Voice dictionary · 0.7.2
+# Voice dictionary · 0.8.0
 
 In Signal K plugin settings choose Open command console, then Dictionary.
 Dictionary changes save immediately. Save configuration
@@ -55,14 +55,41 @@ ones, suppress further remote lookups. Use Review to check and approve a proposa
 
 Off is the default. When enabled, eligible unmatched questions from timed
 voice.command requests including web Execute can send normalized transcript
-text to Groq. This may include private words spoken aloud. No audio, sensor
+text to Groq. This may include private words spoken aloud. Text classification includes any configured terminology. No audio, sensor
 values, device IDs or dictionary are attached. One lookup per ten seconds,
 eight second timeout, no retry. Credentials stay on the server. Provider usage
 limits and charges depend on your account.
 
 The model picks one fixed reading or abstains. Scores are uncalibrated.
-Below 80, no proposal. Answer once can return the local reading at or above
-the slider threshold (default 95) while staging it for review. All permanent
-changes still require approval. The classifier cannot call music, switches,
-modes or custom handlers. Unknown audio and generic recognition failures
-cannot be recovered from text. Use the tablet's WAV capture to diagnose them.
+Below 80 the classifier abstains. In Answer mode the score threshold defaults
+to 95. Automatic learning is a separate opt-in. It enables exact phrases for
+approved reading types and adds them to the next grammar refresh if space
+permits. With WAV input, only the successful Whisper wording is eligible.
+A clean Whisper question that already resolves to a permitted local instrument
+can enter the grammar without a second classification request. Unmatched
+questions below threshold stay pending when scored at least 80. Existing
+pending, rejected or disabled entries are never promoted automatically.
+Review, edit or disable learned phrases in Dictionary. The uploaded vocabulary
+is a grammar, not acoustic model training. The tablet can flag unsupported
+words in Transaction if the native lookup is available.
+
+## Command recordings
+
+Boaty Marine 0.6.0 can submit one authenticated multipart POST to
+/plugins/signalk-voice-commands/audio instead of the normal PUT. Requires
+Signal K readwrite router support. Install the server first. Enable live
+commands and Send live command WAV on the tablet. Turn off WAV uploads to
+return to text-only PUT. Never retry an uncertain control request blindly.
+The tablet sends the wake-gated command clip, which may include nearby voices.
+Use HTTPS where possible. HTTP exposes the bearer token and recording on the LAN.
+
+Audio defaults to local. Fallback uploads unresolved clips to Groq Whisper.
+Comparison uploads every clip and waits for both recognizers. Preferred mode
+chooses Whisper wording for equivalent readings. Cloud failure retains local
+operation. Only a locally matched action can run. Disagreements are rejected.
+These modes are independent of text handling. To stay fully offline choose
+Local only and Off. Server history keeps both transcripts and timing data,
+never WAV bytes. No automatic backlog upload. Keep recordings on the tablet
+only with its separate sample option. Each upload is limited to 12 seconds
+of 16 kHz mono signed PCM16 WAV with a standard 44-byte header. The server
+accepts a command JSON field and an audio file. Device IDs are self-reported.

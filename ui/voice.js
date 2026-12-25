@@ -19,6 +19,13 @@ function render() {
   const list = el('#list')
   list.replaceChildren()
   if (!state) return
+  if(page==='History'){
+    const samples=state.rows.filter(r=>r.recording)
+    if(samples.length){
+      const count=key=>samples.filter(r=>r.recording.winner===key).length
+      append(list,'p',samples.length+' clips · '+count('Agreement')+' agreed · '+samples.filter(r=>r.recording.winner==='Whisper'&&r.code!==422&&r.kind!=='rejected').length+' Whisper readings · '+count('Conflict')+' conflicts · '+state.rows.filter(r=>r.autoLearned).length+' learned in recent history')
+    }
+  }
   if (page === 'History')
     for (const r of state.rows) {
       const row = append(list, 'article', '')
@@ -31,6 +38,13 @@ function render() {
           ' (reported)',
       )
       append(row, 'b', r.text)
+      if(r.recording){
+        const a=r.recording
+        append(row,'small','Vosk · '+a.vosk+' · '+a.decodeMs+' ms')
+        if(a.whisper||a.error)append(row,'small','Whisper · '+(a.error||a.whisper+' · '+a.whisperMs+' ms'))
+        append(row,'small','Recognition · '+a.winner+' · '+a.audioMs+' ms audio')
+      }
+      if(r.autoLearned)append(row,'small','Automatically learned')
       if(r.ai)append(row,'small','Groq · '+(r.ai.label?r.ai.label+' · score '+r.ai.score+'/100':r.ai.reason)+' · '+r.ai.ms+' ms')
       if (r.kind === 'rejected')
         append(row, 'button', 'Try in preview').onclick = () => preview(r.text)
@@ -45,13 +59,14 @@ function render() {
       append(
         row,
         'small',
-        'Delivery: ' +
+        (r.code===422&&r.ai?'Question pending or rejected · Reminder delivery: ':'Delivery: ') +
           r.delivery +
           (r.elapsedMs ? ' · ' + r.elapsedMs + ' ms' : '') +
           (r.ttsMs ? ' · TTS ' + r.ttsMs + ' ms' : ''),
       )
       const d = append(row, 'details', '')
       append(d, 'summary', 'Transaction')
+      if(r.recording?.unsupported?.length)append(d,'div','Vosk unsupported (up to 100) · '+r.recording.unsupported.join(', '))
       if(r.dictionaryId)append(d,'div','Dictionary · '+r.dictionaryId)
       if(r.learningSuggestion)append(d,'div','Suggested correction for '+r.learningSuggestion)
       append(d, 'div', r.id + ' · ' + (r.route || 'voice.command'))

@@ -157,13 +157,23 @@ function open(dir,opts){
     try{data=next;rebuild();validate(options())}finally{data=prev;rebuild()}
     commit(next,true)
   }
-  function observe(text,correction){
+  function observe(text,correction,ai){
     const existing=byPhrase.get(text)
     if(existing)return existing.status==='pending'?existing:null
     const command=correction||suggest(text)
     if(!command||entries.filter(e=>e.status==='pending').length>=100)return null
     const e={id:randomUUID(),type:'phrase',phrase:text,command,category:'Suggestions',
       status:'pending',enabled:false,feed:false,origin:'learned',created:stamp()}
+    if(ai){
+      e.score=ai.score
+      e.category=ai.category||'AI questions'
+      if(ai.approve){
+        e.feed=ai.feed
+        e.status='approved'
+        e.enabled=true
+        e.binding=ai.binding
+      }
+    }
     commit({...data,entries:data.entries.concat(e)},false)
     return e
   }
