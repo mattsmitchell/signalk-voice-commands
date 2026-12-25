@@ -23,7 +23,13 @@ function render() {
     const samples=state.rows.filter(r=>r.recording)
     if(samples.length){
       const count=key=>samples.filter(r=>r.recording.winner===key).length
-      append(list,'p',samples.length+' clips · '+count('Agreement')+' agreed · '+samples.filter(r=>r.recording.winner==='Whisper'&&r.code!==422&&r.kind!=='rejected').length+' Whisper readings · '+count('Conflict')+' conflicts · '+state.rows.filter(r=>r.autoLearned).length+' learned in recent history')
+      const unsupported=samples.find(r=>Array.isArray(r.recording.unsupported))?.recording.unsupported
+      if(unsupported?.length){
+        const details=append(list,"details","")
+        append(details,"summary","Latest Vosk unsupported words · "+unsupported.length+" shown (up to 100)")
+        append(details,"p",unsupported.join(", "))
+      }
+      append(list,'p',samples.length+' clips · '+samples.filter(r=>r.recording.whisper&&r.recording.whisper===r.recording.vosk).length+' identical transcripts · '+count('Agreement')+' matching interpretations · '+samples.filter(r=>r.recording.winner==='Whisper'&&r.code!==422&&r.kind!=='rejected').length+' Whisper readings · '+count('Conflict')+' conflicts · '+state.rows.filter(r=>r.autoLearned).length+' learned in recent history')
     }
   }
   if (page === 'History')
@@ -66,7 +72,6 @@ function render() {
       )
       const d = append(row, 'details', '')
       append(d, 'summary', 'Transaction')
-      if(r.recording?.unsupported?.length)append(d,'div','Vosk unsupported (up to 100) · '+r.recording.unsupported.join(', '))
       if(r.dictionaryId)append(d,'div','Dictionary · '+r.dictionaryId)
       if(r.learningSuggestion)append(d,'div','Suggested correction for '+r.learningSuggestion)
       append(d, 'div', r.id + ' · ' + (r.route || 'voice.command'))

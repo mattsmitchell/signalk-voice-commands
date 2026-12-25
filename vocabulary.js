@@ -1,3 +1,4 @@
+const {sideNames}=require('./nautical')
 const seed = require('./spoken.json')
 const { questions } = require('./questions')
 const { cleanName, spellAcronyms } = require('./equipment-names')
@@ -96,11 +97,11 @@ twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
 twenty thirty forty fifty sixty seventy eighty ninety one hundred percent`.split('\n')].map(words).filter(Boolean))]
 function catalogue(devices,options) {
   const edits = new Map((options.spokenNames || []).map(r=>[r.name,r.terms]))
-  const rows = Object.entries(seed).map(([name,terms])=>({name,terms:edits.get(name)??terms}))
+  const rows = Object.entries(seed).map(([name,terms])=>({name,terms:edits.get(name)??sideNames(terms)}))
   for(const d of devices) {
     if(rows.some(r=>key(r.name)===key(d.slug))) continue
     const name=d.slug
-    rows.push({name,terms:edits.get(name)??words(name.replace(/([a-z])([A-Z])/g,'$1 $2'))})
+    rows.push({name,terms:edits.get(name)??sideNames(words(name.replace(/([a-z])([A-Z])/g,'$1 $2')))})
   }
   return rows
 }

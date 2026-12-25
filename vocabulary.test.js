@@ -37,6 +37,21 @@ test('Marine vocabulary download, preview and permission separation',async t=>{
       assert.equal((await ask(phrase+'?')).kind,'music-reading',phrase)
     }
   }
+  for(const [side,label] of [['left','Port'],['left side','Port'],['right','Stbd'],['right side','Stbd']]){
+    assert.ok(pack.phrases.includes(side+' camera'))
+    assert.match((await ask('is the '+side+' camera on')).answer,new RegExp(label+' Camera is on','i'))
+    assert.ok(!(await ask('turn on the '+side+' camera')).slug)
+  }
+  for(const [command,phrases] of Object.entries(require('./nautical').readings)){
+    const target=await ask(command)
+    assert.ok(target.kind,command)
+    for(const phrase of phrases){
+      const result=await ask(phrase)
+      assert.equal(result.answer,target.answer,phrase)
+      assert.equal(result.kind,target.kind,phrase)
+      assert.ok(pack.phrases.includes(phrase),phrase)
+    }
+  }
   const ssb=await ask('turn on s s b operation')
   assert.equal(ssb.kind,'switch')
   assert.equal(ssb.slug,'SSB_Operation')
@@ -71,4 +86,26 @@ test('only vocabulary and command audio are scoped to readwrite devices',()=>{
   assert.deepEqual(device.map(({level,path})=>[level,path]),[['readwrite','/audio'],['readwrite','/vocabulary']])
   assert.ok(admin.includes('/overview') && admin.includes('/history') && admin.includes('/preview'))
   assert.ok(!admin.includes('/vocabulary'))
+})
+
+test('equipment side variants preserve custom terms and non-directional words',()=>{
+  const {sideNames}=require('./nautical')
+  assert.equal(sideNames('usb port | serial port | how much charge is left'),'usb port | serial port | how much charge is left')
+  const devices=[{kind:'circuit',slug:'Stbd_Locker',name:'Stbd Locker',state:false}]
+  assert.match(vocabulary.status('check right side locker',devices,{}).answer,/off/)
+  assert.equal(vocabulary.status('check right side locker',devices,{spokenNames:[{name:'Stbd_Locker',terms:'locker'}]}),null)
+})
+
+test('pre-existing translations and pending reviews override new factory questions',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'upgrade-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const phrase='how cold is the beer fridge'
+  for(const status of ['approved','pending','rejected']){
+    const entry={id:'original',phrase,type:'phrase',command:'freezer temperature',status,enabled:true,feed:true}
+    fs.writeFileSync(path.join(dir,'dictionary.json'),JSON.stringify({version:1,entries:[entry],stats:{},imported:[]}))
+    const d=require('./dictionary').open(dir,{})
+    assert.deepEqual(d.lookup(phrase),entry)
+    assert.equal(d.snapshot().entries.filter(e=>e.phrase===phrase).length,1)
+    assert.equal(d.options().dictionaryPhrases.includes(phrase),status==='approved')
+  }
 })

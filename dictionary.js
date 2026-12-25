@@ -4,7 +4,7 @@ const path=require('node:path')
 const {randomUUID}=require('node:crypto')
 const {normalize}=require('./interpret')
 const {suggest,questions}=require('./questions')
-const defaults=require('./dictionary-defaults.json').entries
+const defaults=require('./nautical').expand(require('./dictionary-defaults.json').entries)
 const factory=new Map(defaults.map(e=>[e.id,e]))
 const active=e=>e.enabled && e.status==='approved'
 const key=e=>e.type+':'+normalize(e.phrase)
@@ -47,6 +47,8 @@ function open(dir,opts){
   let entries,byPhrase,revision=randomUUID(),timer
   function rebuild(){
     const all=new Map(factory)
+    // Existing custom, rejected and pending entries take priority over newly shipped phrases.
+    for(const e of data.entries)if(e.type==='phrase')all.delete('phrase:'+normalize(e.phrase))
     for(const e of data.entries)all.set(e.id,e)
     entries=[...all.values()]
     byPhrase=new Map()
