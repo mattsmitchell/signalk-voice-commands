@@ -248,7 +248,16 @@ var signalk_voice_commands = (function () {
         null,
         `
         .svc-panel{padding:12px 0;min-width:0}
+        .svc-panel .svc-ai{padding:14px 18px;border:1px solid #8998a866;border-left:4px solid #16847c;border-radius:8px;margin:14px 0}
+        .svc-panel .svc-ai .svc-bar:first-child{justify-content:space-between;margin-top:0}
+        .svc-panel .svc-ai small{line-height:1.5}
+        .svc-panel .svc-ai select{max-width:100%;margin:6px 0}
+        .svc-panel .svc-check input{flex-shrink:0}
+
+        .svc-panel details>summary{padding:4px}
+        .svc-panel details[open]>summary{margin-bottom:12px}
         .svc-panel .svc-bar,.svc-panel .svc-check{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
+        .svc-panel .svc-check{flex-wrap:nowrap}
         .svc-panel .svc-check input{width:20px;height:20px;margin:0}
         .svc-panel details{padding:12px;border:1px solid #8998a866;border-radius:8px;margin:10px 0}
         .svc-panel summary{cursor:pointer;font-weight:600}
@@ -259,57 +268,61 @@ var signalk_voice_commands = (function () {
         @media(max-width:700px){.svc-panel .svc-row{grid-template-columns:1fr 1fr}.svc-panel .svc-row>div{grid-column:1/-1}}
       `,
       ),
-      h(
-        'a',
-        { href: root + 'ui/index.html', target: '_blank', rel: 'noopener' },
-        'Open command console',
-      ),
+      h('div',{className:'svc-bar'},
+        h('a',{href:root+'ui/index.html',target:'_blank',rel:'noopener'},'Open command console'),
+        h('small',null,'History and dictionary',data?' · '+data.overview.pending+' pending at last refresh':'')),
+      h('section',{className:'svc-ai','aria-label':'AI assistance'},
+        h('div',{className:'svc-bar'},h('strong',null,'AI assistance · Groq'),
+          h('small',{role:'status'},!data?'Checking API key…':data.overview.aiKeyReady?'API key detected':'GROQ_API_KEY missing')),
+        h('label',{className:'svc-field'},'Handling',
+          h('select',{className:'form-control',value:draft.aiMode||'off',onChange:e=>change({aiMode:e.target.value})},
+            h('option',{value:'off'},'Off'),
+            h('option',{value:'review'},'Suggest for review'),
+            h('option',{value:'answer'},'Answer once and suggest for review'))),
+        draft.aiMode==='answer'&&h('label',{className:'svc-bar'},'Minimum answer score',
+          h('input',{type:'range',min:80,max:100,value:draft.aiThreshold??95,onChange:e=>change({aiThreshold:Number(e.target.value)})}),
+          (draft.aiThreshold??95)+'/100'),
+        h('small',null,'When enabled, Groq receives the text of eligible unmatched questions. Audio and readings stay local. Preview stays local.'),
+        check('Collect translation suggestions',draft.learning!==false,v=>change({learning:v})),
+        draft.aiMode && draft.aiMode!=='off' && (draft.learning===false||data&&!data.overview.aiKeyReady) &&
+          h('strong',{role:'alert'},draft.learning===false?'Enable suggestion collection to use AI.':'Set GROQ_API_KEY in the Signal K service environment to use AI.'),
+        h('small',null,'Scores are estimates. Review suggestions scoring 80 or higher in the command console under Dictionary.'),
+        h('small',null,'Save configuration below to apply changes.')),
+      h('details',null,h('summary',null,'Speech and reminders'),
       check('Speak answers via Boat Assistant', draft.speak, (v) =>
         change({ speak: v }),
       ),
-      check(
-        'Accept legacy Boaty PUTs (disable the matching Node-RED handler first)',
-        draft.legacy,
-        (v) => change({ legacy: v }),
-      ),
+        check('Speak approval reminders (five minute cooldown)',draft.learningReminders!==false,v=>change({learningReminders:v})),
+        multiline('reminderLines','Approval reminders · use {command} for the proposed meaning',3),
+        h('label',null,'Attitude ',h('select',{value:draft.attitude??5,onChange:e=>change({attitude:Number(e.target.value)})},
+          ...['0 Silent','1 Polite','2 Mild','3 Cheeky','4 Salty','5 Full Pirate'].map((n,i)=>h('option',{key:i,value:i},n)))),
+        multiline('pirateLines','Recognition failure replies • one per line, up to 220 characters',9)),
+      h('details',null,h('summary',null,'Wake phrases and vocabulary'),
+        multiline('wakePhrases','Wake phrases • one per line, use the spelling Vosk hears'),
+        h('p',null,'Recognition phrases · one per line. Spell out numbers and initials. Adding phrases does not create new commands.'),
+        h('textarea',{className:'form-control',rows:9,value:draft.voicePhrases??data?.overview?.voiceDefaults??'',onChange:e=>change({voicePhrases:e.target.value})})),
+
+      h('details',null,h('summary',null,'Music and playback'),
       check('Enable music transport', draft.music, (v) => change({ music: v })),
       check('Enable volume control', draft.volume, (v) =>
         change({ volume: v }),
       ),
       check('Allow play requests to replace the current queue',draft.musicSearch,v=>change({musicSearch:v})),
       check('Allow Spotify searches, including fallback when local search misses',draft.spotifySearch,v=>change({spotifySearch:v})),
-      check('Allow on-demand Boat Weather briefing (local weather.py)',draft.weather,v=>change({weather:v})),
-      h('details',{style:{padding:'12px 0'}},h('summary',null,'Wake phrases, genres and Emma'),
-        multiline('wakePhrases','Wake phrases • one per line, use the spelling Vosk hears'),
-        multiline('genres','Music genres and moods • one per line'),
-        h('label',null,'Attitude ',h('select',{value:draft.attitude??5,onChange:e=>change({attitude:Number(e.target.value)})},
-          ...['0 Silent','1 Polite','2 Mild','3 Cheeky','4 Salty','5 Full Pirate'].map((n,i)=>h('option',{key:i,value:i},n)))),
-        multiline('pirateLines','Recognition failure replies • one per line, up to 220 characters',9)),
       field('queue', 'Music Assistant queue ID'),
       field('player', 'Volume player ID (optional)'),
+        multiline('genres','Music genres and moods · one per line')),
+      h('details',null,h('summary',null,'Weather and instrument paths'),
+      check('Allow on-demand Boat Weather briefing (local weather.py)',draft.weather,v=>change({weather:v})),
       field('consumptionWattsPath', 'Total consumption path (watts)'),
       field('freezerPath','Freezer temperature path in kelvin (default environment.inside.freezer.temperature)'),
-      field('todayKwhPath', 'Solar energy today path (kWh)'),
-      h('details',{style:{padding:'12px 0'}},
-        h('summary',null,'Emma’s dictionary · '+(data?.overview?.pending||0)+' pending at last refresh'),
-        h('p',null,'Dictionary changes save immediately. Use Save Configuration below for learning preferences.'),
-        ...[['learning','Collect suggestions'],['learningReminders','Speak reminders (five minute cooldown)']].map(([key,label])=>
-          h('label',{key,style:{marginRight:16}},h('input',{type:'checkbox',checked:draft[key]!==false,onChange:e=>change({[key]:e.target.checked})}),' '+label)),
-        h('h5',{style:{marginTop:16}},'AI assistance · Groq'),
-        h('p',null,'When enabled with Collect suggestions, eligible unmatched questions go to Groq as text. No audio or readings are sent. Preview stays local. ',
-          data?.overview?.aiKeyReady?'API key detected.':'Set GROQ_API_KEY in the Signal K service environment.'),
-        h('label',null,'Handling ',h('select',{value:draft.aiMode||'off',onChange:e=>change({aiMode:e.target.value})},
-          h('option',{value:'off'},'Off'),h('option',{value:'review'},'Suggest for review'),
-          h('option',{value:'answer'},'Answer once and suggest for review'))),
-        h('label',{style:{marginLeft:12}},'Answer score ',h('input',{type:'range',min:80,max:100,value:draft.aiThreshold??95,
-          onChange:e=>change({aiThreshold:Number(e.target.value)})}),' '+(draft.aiThreshold??95)+'/100'),
-        h('p',null,'Scores are model estimates. Suggestions from 80 up require approval to become permanent.'),
-        multiline('reminderLines','Reminder lines · use {command} for the proposed meaning',3),
-        h('iframe',{title:'Emma’s dictionary',src:root+'ui/dictionary.html',style:{width:'100%',height:580,border:0}})),
-      h('details',null,h('summary',null,'Additional recognition settings'),
-        h('p',null,'Recognition phrases · one per line. Spell out numbers and initials. Adding phrases does not create new commands.'),
-        h('textarea',{className:'form-control',rows:9,value:draft.voicePhrases??data?.overview?.voiceDefaults??'',onChange:e=>change({voicePhrases:e.target.value})})),
-
+      field('todayKwhPath', 'Solar energy today path (kWh)')),
+      h('details',null,h('summary',null,'Legacy clients'),
+      check(
+        'Accept legacy Boaty PUTs (disable the matching Node-RED handler first)',
+        draft.legacy,
+        (v) => change({ legacy: v }),
+      )),
       h('h5', { className: 'mt-3' }, 'Voice permissions'),
       h(
         'p',

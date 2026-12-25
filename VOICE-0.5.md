@@ -4,7 +4,7 @@ Install the server update first. Restart Signal K outside a passage or active au
 
 ## Pair and reload
 
-In Voice Commands, expand **Wake phrases, genres and Emma**. Use one spoken spelling per line. Include all alternatives you want to keep, for example hey boson and hey boatswain. One to thirty entries are accepted. Unknown model words may be skipped by Vosk. Save, then reload on the tablet. The tablet keeps a single locally saved vocabulary including the wake list. Compare the logged revision to GET /plugins/signalk-voice-commands/vocabulary. Changes in wake words alone update the revision.
+In Voice Commands, expand **Wake phrases and vocabulary**. Use one spoken spelling per line. Include all alternatives you want to keep, for example hey boson and hey boatswain. One to thirty entries are accepted. Unknown model words may be skipped by Vosk. Save, then reload on the tablet. The tablet keeps a single locally saved vocabulary including the wake list. Compare the logged revision to GET /plugins/signalk-voice-commands/vocabulary. Changes in wake words alone update the revision.
 
 Automatic checks run while listening, every five minutes by default. After a download fails, retry is scheduled in one minute. The previous recognizer stays active until a quiet interval of ten seconds after a command or detected speech. A persistent noisy room can delay activation. Stop and Listen starts with the latest saved copy. Use built-in disables automatic refresh. Live changes to the check interval apply at the next scheduling cycle.
 
@@ -27,4 +27,4 @@ systemd-run --quiet --wait --pipe --collect --uid=matt \
 
 Append `--tomorrow` or `--week` to the preview command to check extended forecasts directly. The new speech phrases are included in the server vocabulary; reload the tablet vocabulary after updating the plugin. Existing weather opt-in and speech settings still apply.
 
-Emma's failure lines require speech enabled and a wake-gated unknown in live mode. Level zero silences these replies. A 30-second cooldown limits repeat responses. A recognized but unsupported command still yields a normal rejection. Dashboard rotation and embedded browser control are outside this release.
+Recognition failure replies require speech enabled and a wake-gated unknown in live mode. Level zero silences these replies. A 30-second cooldown limits repeat responses. A recognized but unsupported command still yields a normal rejection. Dashboard rotation and embedded browser control are outside this release.

@@ -76,7 +76,7 @@ function labels(){
 }
 function edit(e={}){
   current=e
-  $('title').textContent=e.id?'Review translation':'Teach Emma'
+  $('title').textContent=e.id?'Review translation':'Add translation'
   $('from').value=e.phrase||''
   $('from').readOnly=!!(e.factory||e.legacy)
   $('type').value=e.type||'phrase'

@@ -1,7 +1,7 @@
-# Emma’s dictionary · 0.7.1
+# Voice dictionary · 0.7.2
 
-Open Voice Commands in Signal K plugin settings or choose Dictionary in the console.
-Both show the same editor. Dictionary changes save immediately. Save configuration
+In Signal K plugin settings choose Open command console, then Dictionary.
+Dictionary changes save immediately. Save configuration
 for reminder and learning preferences. Reload the dictionary if another editor
 or a new suggestion changed it while you were working.
 
@@ -13,9 +13,9 @@ still belong to the existing handlers. Recognition-only words remain a separate
 setting. Equipment names affect status questions only. Existing legacy aliases
 keep their original equipment resolution behaviour.
 
-## Teach Emma
+## Add translation
 
-Use Teach Emma on a rejected history item or Add translation. Use the full target
+Use Add translation on a rejected history item or in Dictionary. Use the full target
 command you would normally give Boaty. Check it in Preview beforehand. Approving
 a phrase has no effect on past transactions. Explicit confirmation is required
 for new action aliases. Normal permission and freshness checks still apply.
@@ -47,7 +47,7 @@ and playlist playback at 45 seconds.
 ## Optional Groq assistance
 
 Set GROQ_API_KEY in the Signal K service environment, restart, then open
-Emma’s dictionary in plugin settings. Keep Collect suggestions enabled.
+AI assistance in plugin settings. Keep Collect suggestions enabled.
 Select Suggest for review and save. Execute "how breezy is the anchorage"
 in the console. Preview stays offline. See History for the score or HTTP failure.
 Use a fresh phrase for each test. Saved entries, including pending or rejected

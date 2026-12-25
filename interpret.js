@@ -209,8 +209,8 @@ function interpret(app, input, aliases = [], modes = [], options = {}) {
     return { kind: 'skip', answer: 'Next track' }
   const action = control(text, () => equipment(app), aliases, normalize, modes)
   if (action) return action
-  if (text === 'test emma')
-    return { kind: 'test', answer: 'Voice test. Emma here.' }
+  if (text === 'test voice' || text === 'test emma')
+    return { kind: 'test', answer: 'Voice test successful.' }
   if (
     /^(?:solar production|solar status|how much solar are we (?:making|getting|producing))$/.test(
       text,
@@ -312,4 +312,3 @@ const instruments = measures
   .slice(3)
   .map(([, name, detail]) => ({ id: detail, name, detail }))
 module.exports = { normalize, interpret, equipment, instruments }
-

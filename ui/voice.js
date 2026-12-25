@@ -37,7 +37,7 @@ function render() {
       if (r.code === 422 || r.delivery === 'Rejected 422') {
         if (r.suggestion)
           append(row, 'small', 'Possible match · ' + r.suggestion)
-        append(row, 'button', 'Teach Emma').onclick = () => {
+        append(row, 'button', 'Add translation').onclick = () => {
           location.href='dictionary.html?phrase='+encodeURIComponent(r.text)+'&command='+encodeURIComponent(r.suggestion||'')
         }
       }

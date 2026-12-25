@@ -89,7 +89,7 @@ const schema = {
     spotifySearch:{type:'boolean',default:false,title:'Search Spotify'},
     weather:{type:'boolean',default:false,title:'Use local Boat Weather preview'},
     attitude:{type:'integer',minimum:0,maximum:5,default:5},
-    pirateLines:{type:'string',title:'Emma responses'},
+    pirateLines:{type:'string',title:'Recognition failure replies'},
     freezerPath: {type:'string', title:'Freezer temperature path (kelvin)'},
     voicePhrases: {type:'string',title:'Marine phrases, one per line'},
     spokenNames: {type:'array',items:{type:'object',properties:{name:{type:'string'},terms:{type:'string'}},required:['name','terms']}},
