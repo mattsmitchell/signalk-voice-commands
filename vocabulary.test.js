@@ -30,6 +30,13 @@ test('Marine vocabulary download, preview and permission separation',async t=>{
   for(const s of ['v h f','a i s','s s b operation','what music is playing','extra lamp','cerbo','radio','n m e a u s b outlet','turn on n m e a u s b outlet','turn off n m e a u s b outlet'])
     assert.ok(pack.phrases.includes(s),s)
   const ask=text=>get('/preview',text)
+  for(const target of ['radio','stereo']){
+    for(const prefix of ["what's","whats","what is","what’s","what s"]){
+      const phrase=prefix+' on the '+target
+      if(!["what’s","what s"].includes(prefix))assert.ok(pack.phrases.includes(phrase),phrase)
+      assert.equal((await ask(phrase+'?')).kind,'music-reading',phrase)
+    }
+  }
   const ssb=await ask('turn on s s b operation')
   assert.equal(ssb.kind,'switch')
   assert.equal(ssb.slug,'SSB_Operation')

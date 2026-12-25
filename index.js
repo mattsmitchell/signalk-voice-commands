@@ -13,7 +13,7 @@ const { spellSpeechAcronyms } = require('./equipment-names')
 const { permission, musicBody } = require('./controls')
 // Read-only stereo queries; never resolve these into transport actions.
 function musicQuestion(text) {
-  text = text.replace(/^(?:what (?:music|song|track) is|what is|what's|whats) playing$/, 'what is playing')
+  text = text.replace(/^what[’ ]s /, "what's ").replace(/^(?:what (?:music|song|track) is|what is|what's|whats) playing$/, 'what is playing')
     .replace(/^(?:what (?:music|song|track) is|what is|what's|whats) (?:playing )?on (?:the )?(?:stereo|fusion|radio)$/, 'what is playing')
     .replace(/^who(?: is|'s) playing$/, 'who sings this song')
   const match = text.replace(/\bhis\b/g, 'is').match(

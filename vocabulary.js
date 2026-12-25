@@ -7,6 +7,12 @@ const defaults = [...new Set([...questions.flat(), ...`what music is playing
 what song is playing
 what is playing
 what song is on the radio
+what's on the radio
+what's on the stereo
+whats on the radio
+whats on the stereo
+what is on the radio
+what is on the stereo
 what song is on stereo
 what song is on the stereo
 what is playing on helm
