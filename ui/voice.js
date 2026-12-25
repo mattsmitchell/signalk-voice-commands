@@ -36,7 +36,9 @@ function render() {
       if (r.code === 422 || r.delivery === 'Rejected 422') {
         if (r.suggestion)
           append(row, 'small', 'Possible match · ' + r.suggestion)
-        append(row, 'button', 'Create alias').onclick = () => createAlias(r)
+        append(row, 'button', 'Teach Emma').onclick = () => {
+          location.href='dictionary.html?phrase='+encodeURIComponent(r.text)+'&command='+encodeURIComponent(r.suggestion||'')
+        }
       }
       append(row, 'div', r.answer)
       append(
@@ -49,11 +51,10 @@ function render() {
       )
       const d = append(row, 'details', '')
       append(d, 'summary', 'Transaction')
+      if(r.dictionaryId)append(d,'div','Dictionary · '+r.dictionaryId)
+      if(r.learningSuggestion)append(d,'div','Suggested correction for '+r.learningSuggestion)
       append(d, 'div', r.id + ' · ' + (r.route || 'voice.command'))
     }
-  if (page === 'Aliases')
-    for (const a of state.aliases)
-      append(list, 'article', a.phrase + ' → ' + a.command)
   if (!list.children.length)
     append(
       list,
@@ -65,73 +66,11 @@ function render() {
       }[page],
     )
 }
-function createAlias(row) {
-  const dialog = append(document.body, 'dialog', '')
-  append(dialog, 'h2', 'Create question alias')
-  append(dialog, 'p', row.text)
-  const select = append(dialog, 'select', '')
-  select.setAttribute('aria-label', 'Question')
-  append(select, 'option', 'Choose a question').value = ''
-  for (const question of state.questions)
-    append(select, 'option', question).value = question
-  select.value = row.suggestion || ''
-  const info = append(
-    dialog,
-    'p',
-    'Only this exact phrase will use the selected question.',
-  )
-  const save = append(dialog, 'button', 'Save alias')
-  const cancel = append(dialog, 'button', 'Cancel')
-  dialog.onclose = () => dialog.remove()
-  cancel.onclick = () => dialog.close()
-  save.onclick = async () => {
-    if (!select.value) {
-      info.textContent = 'Choose a question first.'
-      return
-    }
-    save.disabled = true
-    try {
-      const current = await get('config')
-      const config = current.configuration
-      const aliases = config.aliases || []
-      const clean = (s) =>
-        s
-          .toLowerCase()
-          .replace(/[?!.,]/g, ' ')
-          .trim()
-          .replace(/\s+/g, ' ')
-          .replace(/^(?:(?:ok|okay|hey) )?sugar shack /, '')
-          .replace(/^please | please$/g, '')
-      if (aliases.some((a) => clean(a.phrase) === row.text))
-        throw Error(
-          'This phrase already has an alias. Review it in plugin settings.',
-        )
-      const preview = await get('preview?text=' + encodeURIComponent(row.text))
-      if (preview.kind)
-        throw Error('This phrase is already recognised. Try Preview.')
-      config.aliases = [...aliases, { phrase: row.text, command: select.value }]
-      const response = await fetch('../config', {
-        method: 'POST',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(current),
-      })
-      if (!response.ok) throw Error('HTTP ' + response.status)
-      info.textContent =
-        'Saved. Signal K is reloading the plugin. Try the phrase again.'
-      cancel.textContent = 'Close'
-      select.disabled = true
-    } catch (error) {
-      info.textContent = error.message
-      save.disabled = false
-    }
-  }
-  dialog.showModal()
-}
 async function load() {
   try {
     const previous = state
     state = await get('overview')
+    el('#dictionary').textContent='Dictionary · '+(state.pending||0)+' pending'
     el('#status').textContent = state.active
       ? 'v' +
         state.version +

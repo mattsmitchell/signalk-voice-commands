@@ -127,10 +127,15 @@ function pack(devices,options,names=[],extras=[]) {
     acronymPhrases.push(spelled)
     if (d.kind === 'circuit') acronymPhrases.push('turn on '+spelled, 'turn off '+spelled)
   }
+  for(const phrase of options.dictionaryPhrases||[]){
+    if(/^[a-z][a-z ']{0,119}$/.test(phrase))phrases.add(phrase)
+  }
+  const excluded=new Set(options.excludedPhrases||[])
+  for(const phrase of excluded)phrases.delete(phrase)
   let size=Buffer.byteLength(JSON.stringify([...phrases]))
   const spokenEquipment=acronymPhrases.filter(name=>/^[a-z][a-z ']{0,119}$/.test(name))
   for(const name of [...spokenEquipment,...names,...extras]){
-    if(phrases.has(name))continue
+    if(excluded.has(name)||phrases.has(name))continue
     if(phrases.size>=1800 || size+name.length+3>62000)break
     phrases.add(name)
     size+=name.length+3

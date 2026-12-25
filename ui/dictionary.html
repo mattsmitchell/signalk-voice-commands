@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emma’s dictionary</title>
+<link rel="stylesheet" href="voice.css">
+<style>
+main{padding:18px;max-width:1100px}
+a{color:#65ebca}
+header,.bar,article{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+article{padding:14px 0;border-bottom:1px solid #284252}
+article div{flex:1 1 240px;overflow-wrap:anywhere}
+article b,article small,label{display:block}
+section{margin:14px 0;padding:14px}
+form{display:block}
+button,select,input,textarea{font:inherit;font-size:15px;padding:9px;border-radius:7px}
+select,textarea,dialog{background:#102a3e;color:inherit;border:1px solid #355169}
+dialog{color:#eaf3fa;width:min(540px,94vw);border-radius:14px}
+dialog::backdrop{background:#000a}
+label{margin:10px 0}
+textarea,label input[type=text]{width:100%}
+#query{flex:1 1 180px}
+button.primary{background:#65ebca;color:#071724}
+#notice,#error{color:#ffca83;display:block;overflow-wrap:anywhere}
+</style>
+<main>
+<header><strong>SIGNAL K / VOICE</strong><a href="index.html" id="back">Voice console</a></header>
+<h1>Emma’s dictionary</h1>
+<p id="counts"></p>
+<div class="bar">
+<button id="add" class="primary">Add translation</button><button id="refresh">Refresh</button>
+<button id="import">Import phrases</button><input hidden type="file" id="file" accept=".json">
+<button hidden id="bulk">Approve selected questions</button>
+<button id="undo">Undo last edit</button><button id="export">Export JSON</button>
+</div>
+<section class="bar">
+<input id="query" type="search" placeholder="Find a phrase or translation" aria-label="Search">
+<select id="status" aria-label="Status"><option value="">All entries</option><option>pending</option><option>approved</option><option>rejected</option><option>disabled</option></select>
+<select id="origin" aria-label="Origin"><option value="">All origins</option><option>factory</option><option>user</option><option>learned</option></select>
+<select id="category" aria-label="Category"><option value="">All categories</option></select>
+<select id="sort" aria-label="Order"><option value="">Pending first</option><option>Most used</option><option>Recently used</option></select>
+</section>
+<div role="status" id="notice"></div><div id="list"></div>
+<dialog id="editor">
+<form id="edit">
+<h2 id="title"></h2>
+<label>Entry type <select id="type"><option value="phrase">Exact phrase</option><option value="equipment">Equipment status names</option></select></label>
+<datalist id="devices"></datalist><label id="fromLabel" for="from"></label><input type="text" id="from" required maxlength="180" style="width:100%">
+<label id="toLabel" for="to"></label><textarea id="to" required rows="3"></textarea>
+<p id="help"></p>
+<label id="feedLabel"><input type="checkbox" id="feed"> Include in Boaty recognition vocabulary</label>
+<label id="actionLabel"><input type="checkbox" id="action"> Authorise this exact action alias subject to existing permissions</label>
+<p id="error" role="alert"></p>
+<div class="bar"><button class="primary" id="save">Save</button><button type="button" id="cancel">Cancel</button></div>
+</form>
+</dialog>
+</main>
+<script src="dictionary.js"></script>
+</html>

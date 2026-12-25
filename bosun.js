@@ -149,7 +149,7 @@ function create(call=api){
           }
         }catch{}
       }
-      if(!item && o.spotifySearch)item=choose(await call('music/search',{...args,providers:['spotify']}),row,true)
+      if(!item && o.spotifySearch)item=choose(await call('music/search',{...args,providers:['spotify']},15000),row,true)
     }finally{
       row.searchMs=Date.now()-started
     }

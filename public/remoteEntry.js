@@ -11,7 +11,6 @@ var signalk_voice_commands = (function () {
     const h = React.createElement
     const [draft, setDraft] = React.useState(configuration)
     const [dirty, setDirty] = React.useState(false)
-    const [search,setSearch]=React.useState('')
     const [filter, setFilter] = React.useState('')
     const [data, setData] = React.useState(null)
     const [busy, setBusy] = React.useState(false)
@@ -86,14 +85,6 @@ var signalk_voice_commands = (function () {
           onChange: (e) => change({ [key]: e.target.value }),
         }),
       )
-    const vocab=data?.overview?.vocabularyRows||[]
-    const overrides=new Map((draft.spokenNames||[]).map(r=>[r.name,r.terms]))
-    const aliases = draft.aliases || []
-    function editAlias(i, key, value) {
-      change({
-        aliases: aliases.map((a, j) => (i === j ? { ...a, [key]: value } : a)),
-      })
-    }
     function multiline(key,title,rows=6) {
       return h('label',{style:{width:'100%',marginTop:12}},title,h('textarea',{
         className:'form-control',rows,value:draft[key]??data?.overview?.voiceSettings?.[key]??'',
@@ -105,10 +96,6 @@ var signalk_voice_commands = (function () {
         if(!wake.length||wake.length>30||wake.some(s=>!/^[a-z][a-z ']{1,59}$/i.test(s))){
           setMessage('Enter 1 to 30 wake phrases, using letters and spaces.');return
         }
-      }
-      if (aliases.some((a) => !a.phrase?.trim() || !a.command?.trim())) {
-        setMessage('Complete or remove empty aliases.')
-        return
       }
       if (JSON.stringify(configuration) !== JSON.stringify(baseline.current)) {
         setMessage('Settings changed elsewhere. Reload before saving.')
@@ -304,19 +291,13 @@ var signalk_voice_commands = (function () {
       field('freezerPath','Freezer temperature path in kelvin (default environment.inside.freezer.temperature)'),
       field('todayKwhPath', 'Solar energy today path (kWh)'),
       h('details',{style:{padding:'12px 0'}},
-        h('summary',null,'Edit Marine vocabulary · '+vocab.length+' entries'),
-        h('p',null,'Separate spoken names with |. These names support status questions. Switching permissions are unchanged. Save configuration, then tap Reload vocabulary on the tablet.'),
-        h('input',{className:'form-control',placeholder:'Find equipment or spoken names',value:search,onChange:e=>setSearch(e.target.value)}),
-        h('div',{style:{maxHeight:'380px',overflowY:'auto',padding:'8px'}},
-          ...vocab.map(({name,terms})=>{
-            const value=overrides.get(name)??terms
-            if(!(name+' '+value).toLowerCase().includes(search.toLowerCase()))return null
-            return h('label',{key:name,style:{display:'block',padding:'8px 0'}},name,
-              h('input',{className:'form-control',value,onChange:e=>{
-                overrides.set(name,e.target.value)
-                change({spokenNames:Array.from(overrides,([name,terms])=>({name,terms}))})
-              }}))
-          })),
+        h('summary',null,'Emma’s dictionary · '+(data?.overview?.pending||0)+' pending at last refresh'),
+        h('p',null,'Dictionary changes save immediately. Use Save Configuration below for learning preferences.'),
+        ...[['learning','Collect suggestions'],['learningReminders','Speak reminders (five minute cooldown)']].map(([key,label])=>
+          h('label',{key,style:{marginRight:16}},h('input',{type:'checkbox',checked:draft[key]!==false,onChange:e=>change({[key]:e.target.checked})}),' '+label)),
+        multiline('reminderLines','Reminder lines · use {command} for the proposed meaning',3),
+        h('iframe',{title:'Emma’s dictionary',src:root+'ui/dictionary.html',style:{width:'100%',height:580,border:0}})),
+      h('details',null,h('summary',null,'Additional recognition settings'),
         h('p',null,'Recognition phrases · one per line. Spell out numbers and initials. Adding phrases does not create new commands.'),
         h('textarea',{className:'form-control',rows:9,value:draft.voicePhrases??data?.overview?.voiceDefaults??'',onChange:e=>change({voicePhrases:e.target.value})})),
 
@@ -339,32 +320,6 @@ var signalk_voice_commands = (function () {
         button('Refresh actions', () => reload(revision + 1)),
       ),
       ...sections,
-      h(
-        'details',
-        null,
-        h('summary', null, 'Phrase aliases · ' + aliases.length),
-        ...aliases.map((a, i) =>
-          h(
-            'div',
-            { key: i, className: 'svc-bar' },
-            ...['phrase', 'command'].map((key) =>
-              h('input', {
-                key,
-                className: 'form-control',
-                placeholder: key,
-                value: a[key] || '',
-                onChange: (e) => editAlias(i, key, e.target.value),
-              }),
-            ),
-            button('Remove', () =>
-              change({ aliases: aliases.filter((_, j) => i !== j) }),
-            ),
-          ),
-        ),
-        button('Add alias', () =>
-          change({ aliases: [...aliases, { phrase: '', command: '' }] }),
-        ),
-      ),
       h('div', { role: 'status' }, message),
       h(
         'button',
@@ -387,4 +342,3 @@ var signalk_voice_commands = (function () {
     },
   }
 })()
-

@@ -1,4 +1,5 @@
 'use strict'
+const learning=require('./dictionary')
 const { questions, suggest } = require('./questions')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -76,6 +77,9 @@ const vocabulary = require('./vocabulary')
 const schema = {
   type: 'object',
   properties: {
+    learning:{type:'boolean',default:true,title:'Collect translation suggestions'},
+    learningReminders:{type:'boolean',default:true,title:'Speak approval reminders'},
+    reminderLines:{type:'string',title:'Approval reminders'},
     wakePhrases:{type:'string',title:'Wake phrases'},
     genres:{type:'string',title:'Music genres'},
     musicSearch:{type:'boolean',default:false,title:'Start playlists and artists'},
@@ -219,7 +223,9 @@ module.exports = (app) => {
           : 'ready'
   const canSkip = () => musicStatus() === 'ready'
   let bosun=features.create()
-  const utterance = (text) =>
+  let dictionary, reminderAt=0
+  const reminderLines='New phrase for {command}. Approve it in voice settings.\nI think you mean {command}. Awaiting approval, Captain.'
+  const parse = (text) =>
     features.intent(normalize(text)) ||
     readings.reading(app,normalize(text),options) ||
     musicQuestion(normalize(text)) ||
@@ -227,6 +233,30 @@ module.exports = (app) => {
       !(options.aliases||[]).some(a=>normalize(a.phrase)===normalize(text)) &&
       vocabulary.status(normalize(text),equipment(app),options)) ||
     interpret(app, text, options.aliases || [], options.modes || [], options)
+  function utterance(input){
+    const text=normalize(input)
+    const entry=dictionary?.lookup(text)
+    const subject=text.replace(/^(?:what is|what['’]?s|tell me) (?:the |our )?(?:current )?/,'')
+    if(!entry && subject!==text && dictionary?.lookup(subject)?.id?.startsWith('phrase:'))
+      return utterance(subject)
+    if(!entry)return parse(text)
+    if(!learning.active(entry))return null
+    const result=parse(entry.legacy?text:entry.command)
+    if(!result)return null
+    if(entry.binding && entry.binding!==JSON.stringify([result.kind,result.slug,result.op,result.value,result.query]))return null
+    return {...result,dictionaryId:entry.id}
+  }
+  function learn(text,correction){
+    try{return dictionary.observe(text,correction)}
+    catch{app.error('Unable to save learning suggestion')}
+  }
+  function reminder(entry){
+    if(!entry||!options.speak||options.learningReminders===false||busy||Date.now()<reminderAt)return ''
+    reminderAt=Date.now()+300000
+    const lines=String(options.reminderLines||reminderLines).split('\n').filter(l=>l.trim()&&l.length<=200)
+    const line=lines[Math.floor(Math.random()*lines.length)]||reminderLines.split('\n')[0]
+    return line.replaceAll('{command}',()=>entry.command)
+  }
   async function dispatch(row, generation) {
     if (isCzoneAction(row)) {
       if (!active || generation !== epoch || permission(row, options))
@@ -284,7 +314,7 @@ module.exports = (app) => {
     const music = isMusic(row)
     const headers = { 'Content-Type': 'application/json' }
     if (music) headers.Authorization = 'Bearer ' + process.env.MA_TOKEN.trim()
-    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(row.answer) }
+    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(row.answer+(row.approvalReminder?' '+row.approvalReminder:'')) }
     const result = await fetch(
       music ? 'http://127.0.0.1:8095/api' : base + '/say',
       {
@@ -362,8 +392,18 @@ module.exports = (app) => {
       }
       return done(code, answer)
     }
-    if (!result)
-      return reject(422, missingCircuit(text) || 'Unknown or ambiguous phrase')
+    const train=options.learning!==false && route==='voice.command' && obj.id && obj.issuedAt &&
+      device && device!=='web-console' && text && !text.includes('[unk]') && text!=='boaty recognition failure'
+    if (!result){
+      const pending=train && !missingCircuit(text) && learn(text)
+      const response=reject(422, pending?'Awaiting approval in Voice settings: '+pending.command:
+        missingCircuit(text) || 'Unknown or ambiguous phrase')
+      if(response.statusCode===422){
+        const notice=reminder(pending)
+        if(notice)dispatch({kind:'notice',answer:notice},epoch).catch(()=>{})
+      }
+      return response
+    }
     if(result.kind==='selection'){
       if(!options.musicSearch || (result.spotify&&!options.spotifySearch))return reject(403,'Music search disabled')
       if(!obj.id||!obj.issuedAt||route!=='voice.command')return reject(400,'Timed voice command required')
@@ -406,6 +446,21 @@ module.exports = (app) => {
     } catch {
       rows = before
       return done(503, 'History unavailable')
+    }
+    dictionary.used(result.dictionaryId)
+    // A correction can propose a reading. Never repeat or replay the second request.
+    if(train && !action && !['probe','notice','misheard','clarification','test'].includes(result.kind)){
+      const prev=before.find(p=>p.claimedDeviceId===device)
+      const age=now-Date.parse(prev?.at)
+      if(prev?.code===422 && prev.route===route && age>=0 && age<=15000 &&
+        learning.similar(prev.text,text) && !dictionary.lookup(prev.text)){
+        const entry=learn(prev.text, dictionary.lookup(text)?.command||text)
+        if(entry){
+          row.learningSuggestion=entry.phrase
+          const notice=reminder(entry)
+          if(notice)row.approvalReminder=notice
+        }
+      }
     }
     if (result.kind === 'music-reading' || result.kind==='forecast') {
       row.lookupPending = true
@@ -464,6 +519,9 @@ module.exports = (app) => {
     bosun.refresh(options)
     const dir = app.getDataDirPath()
     fs.mkdirSync(dir, { recursive: true })
+    dictionary?.flush()
+    dictionary=learning.open(dir,{...opts,onError:msg=>app.error(msg)})
+    options=dictionary.options()
     file = path.join(dir, 'voice-history.json')
     rows = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
     if (!Array.isArray(rows)) throw Error('Invalid history')
@@ -487,6 +545,8 @@ module.exports = (app) => {
       'index.html',
       'voice.css',
       'voice.js',
+      'dictionary.html',
+      'dictionary.js',
       'permissions.html',
       'permissions.js',
       'actions.js',
@@ -506,11 +566,27 @@ module.exports = (app) => {
       if(pack.error)return res.status(422).json(pack)
       return res.json(pack)
     })
+    router.get('/dictionary',(_req,res)=>active?res.json({...dictionary.snapshot(),
+      devices:vocabulary.catalogue(equipment(app),options).map(e=>e.name)}):res.status(503).json({error:'Plugin stopped'}))
+    router.post?.('/dictionary',(req,res)=>{
+      if(!active)return res.status(503).json({error:'Plugin stopped'})
+      if(req.headers['x-voice-editor']!=='1'||!req.body||req.headers['sec-fetch-site']==='cross-site')
+        return res.status(400).json({error:'Use the voice settings editor.'})
+      try{
+        dictionary.change(req.body,parse,opts=>{
+          const pack=vocabulary.pack(equipment(app),opts)
+          if(pack.error)throw Error(pack.error)
+        })
+        options=dictionary.options()
+        res.json(dictionary.snapshot())
+      }catch(e){res.status(400).json({error:e.code?'Dictionary could not be saved':e.message})}
+    })
     router.get('/history', (_req, res) => res.json(rows))
     router.get('/overview', (_req, res) =>
       res.json({
         active,
-        voiceSettings:{wakePhrases:vocabulary.wakeDefaults,genres:features.genres,pirateLines:features.jokes},
+        pending:dictionary?.pendingCount()||0,
+        voiceSettings:{reminderLines,wakePhrases:vocabulary.wakeDefaults,genres:features.genres,pirateLines:features.jokes},
         vocabularyRows:vocabulary.catalogue(equipment(app),options),
         voiceDefaults:vocabulary.defaults.join('\n'),
         questions: questions.map(([key]) => key),
@@ -526,7 +602,7 @@ module.exports = (app) => {
         devices: active ? equipment(app) : [],
         aliases: options.aliases || [],
         rows: rows.map((row) =>
-          row.code === 422 ? { ...row, suggestion: suggest(row.text) } : row,
+          row.code === 422 ? { ...row, suggestion: dictionary?.lookup(row.text) ? undefined : suggest(row.text) } : row,
         ),
       }),
     )
@@ -561,6 +637,7 @@ module.exports = (app) => {
     })
   }
   plugin.stop = () => {
+    dictionary?.flush()
     active = false
     busy = false
     epoch++
