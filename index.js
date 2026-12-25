@@ -1,4 +1,5 @@
 'use strict'
+const assist=require('./assist')
 const learning=require('./dictionary')
 const { questions, suggest } = require('./questions')
 const fs = require('node:fs')
@@ -77,6 +78,8 @@ const vocabulary = require('./vocabulary')
 const schema = {
   type: 'object',
   properties: {
+    aiMode:{type:'string',enum:['off','review','answer'],default:'off',title:'Groq interpretation'},
+    aiThreshold:{type:'integer',minimum:80,maximum:100,default:95,title:'Minimum score for spoken answers'},
     learning:{type:'boolean',default:true,title:'Collect translation suggestions'},
     learningReminders:{type:'boolean',default:true,title:'Speak approval reminders'},
     reminderLines:{type:'string',title:'Approval reminders'},
@@ -335,6 +338,61 @@ module.exports = (app) => {
       row.ttsMs = Math.round(data.tts_seconds * 1000)
     return data?.status === 'ok' ? 'Confirmed' : 'Unconfirmed'
   }
+  let nextAI=0
+  function askAI(text,id,callback){
+    const gen=epoch,started=Date.now()
+    const row=rows[0]
+    if(row.id!==id)return done(503,'History unavailable')
+    row.lookupPending=true
+    row.delivery='Looking up question'
+    nextAI=started+10000
+    const current=()=>active&&epoch===gen&&rows.includes(row)
+    async function resolve(){
+      const ai=await assist.classify(text)
+      if(!current())return done(503,'Request interrupted')
+      row.ai={...ai,ms:Date.now()-started}
+      delete row.lookupPending
+      row.delivery='Rejected 422'
+      if(!ai.label||ai.score<80||dictionary.lookup(text)||utterance(text))return done(422,row.answer)
+      const reading=utterance(ai.label)
+      if(!reading||!['reading','solar'].includes(reading.kind)||permission(reading,options)||
+        (ai.label==='battery status'&&options.actions?.['electrical.batteries.0.current']===false))
+        return done(422,row.answer)
+      const proposal=learn(text,ai.label)
+      if(!proposal)return done(422,row.answer)
+      row.learningSuggestion=text
+      const min=Number.isInteger(options.aiThreshold)&&options.aiThreshold>=80?options.aiThreshold:95
+      const answer=options.aiMode==='answer'&&ai.score>=min
+      row.answer=answer?'Assuming you mean '+ai.label+'. '+reading.answer:
+        'Awaiting approval in Voice settings: '+ai.label
+      if(answer){row.kind='reading';row.code=200;row.delivery='Off'}
+      const line=answer?row.answer:reminder(proposal)
+      if(line&&options.speak){
+        if(busy||Date.now()-last<2500)row.delivery='Skipped: busy'
+        else{
+          busy=true
+          last=Date.now()
+          row.delivery='Pending'
+          dispatch({kind:'notice',answer:line},gen).catch(()=>'Unconfirmed').then(status=>{
+            if(epoch===gen)busy=false
+            if(current()){
+              row.delivery=status
+              try{save()}catch{app.error('AI delivery history unavailable')}
+            }
+          })
+        }
+      }
+      return done(row.code,row.answer)
+    }
+    resolve().catch(()=>done(503,'Interpretation unavailable')).then(reply=>{
+      if(current()){
+        delete row.lookupPending
+        try{save()}catch{app.error('AI history unavailable')}
+      }
+      callback?.(reply)
+    }).catch(()=>app.error('Unable to finish interpretation'))
+    return {state:'PENDING',statusCode:202}
+  }
   function handle(_ctx, route, value, callback) {
     if (!active) return done(503, 'Stopped')
     const obj = typeof value === 'string' ? { text: value } : value
@@ -399,6 +457,10 @@ module.exports = (app) => {
       const response=reject(422, pending?'Awaiting approval in Voice settings: '+pending.command:
         missingCircuit(text) || 'Unknown or ambiguous phrase')
       if(response.statusCode===422){
+        if(!pending&&['review','answer'].includes(options.aiMode)&&options.learning!==false&&
+          route==='voice.command'&&obj.id&&obj.issuedAt&&device&&process.env.GROQ_API_KEY?.trim()&&
+          !dictionary.lookup(text)&&!missingCircuit(text)&&now>=nextAI&&assist.eligible(text))
+          return askAI(text,id,callback)
         const notice=reminder(pending)
         if(notice)dispatch({kind:'notice',answer:notice},epoch).catch(()=>{})
       }
@@ -452,7 +514,7 @@ module.exports = (app) => {
     if(train && !action && !['probe','notice','misheard','clarification','test'].includes(result.kind)){
       const prev=before.find(p=>p.claimedDeviceId===device)
       const age=now-Date.parse(prev?.at)
-      if(prev?.code===422 && prev.route===route && age>=0 && age<=15000 &&
+      if(!prev?.lookupPending && prev?.code===422 && prev.route===route && age>=0 && age<=15000 &&
         learning.similar(prev.text,text) && !dictionary.lookup(prev.text)){
         const entry=learn(prev.text, dictionary.lookup(text)?.command||text)
         if(entry){
@@ -585,6 +647,7 @@ module.exports = (app) => {
     router.get('/overview', (_req, res) =>
       res.json({
         active,
+        aiKeyReady:!!process.env.GROQ_API_KEY?.trim(),
         pending:dictionary?.pendingCount()||0,
         voiceSettings:{reminderLines,wakePhrases:vocabulary.wakeDefaults,genres:features.genres,pirateLines:features.jokes},
         vocabularyRows:vocabulary.catalogue(equipment(app),options),

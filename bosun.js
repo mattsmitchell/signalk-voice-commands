@@ -63,7 +63,7 @@ function intent(text){
   if(!query||query.length>90||/\[unk\]/.test(text))return null
   return {kind:'selection',op:'play',query,spotify:/ (from|on) spotify$/.test(text),artist:/^play (something|music) by /.test(text),answer:'Search for '+query+'.'}
 }
-async function api(command,args,timeout=5000){
+async function api(command,args,timeout=15000){
   const token=process.env.MA_TOKEN?.trim()
   if(!token)throw Error('Missing Music Assistant token')
   const resp=await fetch('http://127.0.0.1:8095/api',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout),
@@ -149,7 +149,7 @@ function create(call=api){
           }
         }catch{}
       }
-      if(!item && o.spotifySearch)item=choose(await call('music/search',{...args,providers:['spotify']},15000),row,true)
+      if(!item && o.spotifySearch)item=choose(await call('music/search',{...args,providers:['spotify']},30000),row,true)
     }finally{
       row.searchMs=Date.now()-started
     }

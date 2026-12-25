@@ -24,8 +24,8 @@ function setup(t,options={}){
       {json:v=>result=v,status(){return this}})
     return result
   }
-  const send=(text,deviceId='tablet',id=randomUUID())=>put('vessels.self','voice.command',
-    {id,deviceId,text,issuedAt:new Date().toISOString()})
+  const send=(text,deviceId='tablet',id=randomUUID(),cb)=>put('vessels.self','voice.command',
+    {id,deviceId,text,issuedAt:new Date().toISOString()},cb)
   return {get,send,change,restart(){plugin.stop();plugin.start(options)}}
 }
 test('422 suggests once, approval never replays, duplicate stays rejected, usage persists',async t=>{
@@ -97,13 +97,13 @@ test('same reported device correction, rejection, vocabulary revision and exact 
   assert.notEqual(get('/vocabulary').revision,before)
   assert.equal(send(request.phrase).statusCode,403)
 })
-test('Spotify gets fifteen seconds and playback keeps forty five',async()=>{
+test('Spotify gets thirty seconds and playback keeps forty five',async()=>{
   const calls=[]
   await require('./bosun').create(async(cmd,args,timeout)=>{
     calls.push(timeout)
     return cmd==='music/search'?{playlists:[{name:'Country Christmas',uri:'spotify--x://playlist/1'}]}:null
   }).play({query:'country christmas',spotify:true},{spotifySearch:true,queue:'helm'},()=>true)
-  assert.deepEqual(calls,[15000,45000])
+  assert.deepEqual(calls,[30000,45000])
 })
 test('imports are pending and bulk approvals only permit known reading targets',t=>{
   const {get,change,send}=setup(t)
@@ -127,4 +127,75 @@ test('recognition opt-out, dictionary learning disabled and no remapping questio
   assert.equal(send(entry.phrase).statusCode,200)
   assert.ok(!get('/vocabulary').phrases.includes(entry.phrase))
   assert.ok(change({...entry,phrase:'wind speed',command:'turn on salon lights',confirmAction:true}).error)
+})
+
+function simulate(t,answer,opts={}){
+  const key=process.env.GROQ_API_KEY
+  process.env.GROQ_API_KEY='test-key'
+  t.after(()=>{if(key===undefined)delete process.env.GROQ_API_KEY;else process.env.GROQ_API_KEY=key})
+  const calls=[]
+  t.mock.method(global,'fetch',async(url,request)=>{
+    calls.push([url,JSON.parse(request.body)])
+    if(answer instanceof Error)throw answer
+    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(answer)}}]})
+  })
+  const ctx=setup(t,{aiMode:'answer',...opts})
+  const ask=(text,id)=>new Promise(resolve=>{
+    const initial=ctx.send(text,'tablet',id,resolve)
+    if(initial.statusCode!==202)resolve(initial)
+  })
+  return {...ctx,calls,ask}
+}
+const phrase='how breezy is the anchorage'
+test('AI can answer once, requires approval and sends only text',async t=>{
+  const {ask,get,calls,send,change}=simulate(t,{label:'wind speed',score:97})
+  const id=randomUUID()
+  const first=ask(phrase,id)
+  assert.equal(send(phrase,'tablet',id).statusCode,409)
+  assert.equal((await first).statusCode,200)
+  assert.match(get('/history')[0].answer,/True wind speed/)
+  assert.equal(get('/history')[0].ai.score,97)
+  assert.equal(calls[0][1].messages[1].content,phrase)
+  assert.ok(!JSON.stringify(calls).includes(id))
+  assert.equal(send(phrase,'tablet',id).statusCode,200)
+  assert.equal(send(phrase).statusCode,422)
+  const e=get().entries.find(e=>e.phrase===phrase)
+  assert.equal(e.status,'pending')
+  assert.equal(e.enabled,false)
+  assert.ok(!change({...e,op:'save',enabled:true,status:'approved'}).error)
+  assert.equal(send(phrase).statusCode,200)
+  assert.equal(calls.length,1)
+})
+for(const [name,reply,opts,pending] of [
+  ['review',{label:'wind speed',score:100},{aiMode:'review'},1],
+  ['below threshold',{label:'wind speed',score:96},{aiThreshold:98},1],
+  ['low',{label:'wind speed',score:79},{},0],
+  ['denied',{label:'wind speed',score:99},{actions:{'environment.wind.speedTrue':false}},0],
+  ['action',{label:'turn on salon lights',score:100},{},0],
+  ['malformed',{label:'wind speed',score:101},{},0],
+  ['offline',new Error('private'),{},0]
+])test('AI '+name,async t=>{
+  const {ask,get,calls}=simulate(t,reply,opts)
+  assert.equal((await ask(phrase)).statusCode,422)
+  assert.equal(calls.length,1)
+  assert.equal(get().pending,pending)
+  assert.ok(!JSON.stringify(get('/history')).includes('private'))
+})
+test('local first and opt in',async t=>{
+  const {ask,calls}=simulate(t,null,{aiMode:'off'})
+  assert.equal((await ask(phrase)).statusCode,422)
+  assert.equal(calls.length,0)
+})
+test('controls, fragments and known readings stay local',async t=>{
+  const {ask,calls}=simulate(t,null)
+  for(const text of ['how hard is [unk]','turn on mystery','what is the wind and turn on salon lights','wind speed'])await ask(text)
+  assert.equal(calls.length,0)
+})
+test('restart discards pending AI and does not retry',async t=>{
+  const {ask,restart,get,calls}=simulate(t,{label:'wind speed',score:100})
+  const request=ask(phrase)
+  restart()
+  assert.equal((await request).statusCode,503)
+  assert.equal(get().pending,0)
+  assert.equal(calls.length,1)
 })

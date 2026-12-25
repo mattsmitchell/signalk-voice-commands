@@ -31,6 +31,7 @@ function render() {
           ' (reported)',
       )
       append(row, 'b', r.text)
+      if(r.ai)append(row,'small','Groq · '+(r.ai.label?r.ai.label+' · score '+r.ai.score+'/100':r.ai.reason)+' · '+r.ai.ms+' ms')
       if (r.kind === 'rejected')
         append(row, 'button', 'Try in preview').onclick = () => preview(r.text)
       if (r.code === 422 || r.delivery === 'Rejected 422') {
