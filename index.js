@@ -327,7 +327,7 @@ module.exports = (app) => {
     const speech = row.aisName ? row.answer.replace(row.aisName, name =>
       name.replace(/\p{Lu}{2,}/gu, word => word[0]+word.slice(1).toLowerCase())) : row.answer
     const spokenText=['reading','solar','summary'].includes(row.kind)?require('./speech-numbers').speechNumbers(speech):speech
-    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(spokenText+(row.approvalReminder?' '+row.approvalReminder:'')) }
+    const body = music ? musicBody(row, options) : { source: 'voice', text: spellSpeechAcronyms(spokenText+(row.approvalReminder?' '+row.approvalReminder:'')) }
     const result = await fetch(
       music ? 'http://127.0.0.1:8095/api' : base + '/say',
       {
