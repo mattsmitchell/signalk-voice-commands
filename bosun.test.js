@@ -211,3 +211,30 @@ test('voice PUT passes selected horizon and retains opt-in',async t=>{
   assert.deepEqual(calls,['tomorrow','week','today'])
   plugin.stop()
 })
+
+test('playlist agreement keeps provider, action and actual title distinct',()=>{
+  const sig=text=>require('./audio').signature(intent('play '+text))
+  const country='touch of country playlist from spotify'
+  assert.equal(sig(country),sig('a '+country))
+  assert.equal(sig('taylor swift playlist from spotify'),sig("taylor swift's playlist from spotify"))
+  assert.equal(sig('taylor swift playlist from spotify'),sig('taylor swift’s playlist on spotify'))
+  assert.notEqual(sig(country),sig('touch of country playlist'))
+  assert.notEqual(sig(country),sig('touch of country from spotify'))
+  for(const suffix of [' from spotify',' playlist from spotify'])
+    assert.notEqual(sig('motown'+suffix),sig('madonna'+suffix))
+  assert.equal(intent('play a touch of country playlist').query,'a touch of country')
+  assert.equal(intent('play playlist'),null)
+})
+test('explicit Spotify playlist searches by title and never substitutes an artist',async()=>{
+  const calls=[]
+  const engine=create(async(cmd,args)=>{
+    calls.push([cmd,args])
+    return cmd==='music/search'?{artists:[{name:'Taylor Swift',uri:'spotify://artist/1'}],
+      playlists:[{name:'This Is Taylor Swift',uri:'spotify://playlist/2'}]}:null
+  })
+  const row=intent("play taylor swift's playlist from spotify")
+  assert.equal(await engine.play(row,cfg,()=>true),'Request accepted')
+  assert.deepEqual(calls[0][1],{providers:['spotify'],media_types:['playlist'],limit:20,search_query:'taylor swift'})
+  assert.equal(calls[1][1].media,'spotify://playlist/2')
+  assert.equal(calls.length,2)
+})

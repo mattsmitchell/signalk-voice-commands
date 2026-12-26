@@ -59,9 +59,15 @@ function intent(text){
     return {kind:'forecast',forecastPeriod,answer:'Requested '+forecastPeriod+' briefing from Boat Weather.'}
   const m=text.match(/^play (.+?)(?: (?:from|on) spotify)?$/)
   if(!m||/^(the )?music$/.test(m[1]))return null
-  const query=clean(m[1].replace(/^(?:some |the playlist |playlist |something by |music by )/,'').replace(/ music$/,''))
-  if(!query||query.length>90||/\[unk\]/.test(text))return null
-  return {kind:'selection',op:'play',query,spotify:/ (from|on) spotify$/.test(text),artist:/^play (something|music) by /.test(text),answer:'Search for '+query+'.'}
+  const artist=/^(?:something|music) by /.test(m[1])
+  const playlist=!artist && /^(?:the )?playlist | playlist$/.test(m[1])
+  let title=m[1].replace(/^(?:some |the playlist |playlist |something by |music by )/,'')
+  if(playlist)title=title.replace(/ playlist$/,'').replace(/['’]s$/,'')
+  else title=title.replace(/ music$/,'')
+  const query=clean(title)
+  if(!query||query==='playlist'||query.length>90||/\[unk\]/.test(text))return null
+  return {kind:'selection',op:'play',query,spotify:/ (from|on) spotify$/.test(text),artist,playlist,
+    answer:(playlist?'Search playlists for ':'Search for ')+query+'.'}
 }
 async function api(command,args,timeout=15000){
   const token=process.env.MA_TOKEN?.trim()
@@ -84,7 +90,7 @@ function choose(data,row,remote){
     const list=lists.find(exact)
     if(list)return list
   }
-  const artist=artists.find(exact)
+  const artist=!row.playlist && artists.find(exact)
   if(artist)return artist
   if(row.artist)return null
   const matches=lists.find(item=>row.query.split(' ').every(word=>clean(item.name).split(' ').includes(word)))
@@ -114,7 +120,7 @@ function create(call=api){
   function phrases(o){
     const tips=forecastPhrases
     if(!o.musicSearch||!o.music)return tips
-    return tips.concat(['play something by','play music by','play some','play the playlist','from spotify','on spotify','play country christmas music from spotify'],
+    return tips.concat(['play something by','play music by','play some','play the playlist','playlist from spotify','play madonna','play motown','play taylor swift','from spotify','on spotify','play country christmas music from spotify'],
       lines(o.genres??genres).map(clean).filter(s=>s&&s.length<=80).map(s=>'play '+s+' music'),
       catalogue.map(s=>'play '+s))
   }
@@ -131,13 +137,13 @@ function create(call=api){
     return line
   }
   async function play(row,o,allowed){
-    const args={search_query:row.query,media_types:['playlist','artist'],limit:20}
+    const args={search_query:row.query,media_types:row.playlist?['playlist']:['playlist','artist'],limit:20}
     const started=Date.now()
     let item=!row.spotify && !row.artist && Date.now()<due && playlists.get(row.query)
     row.playlistCacheHit=!!item
     try {
       if(!item&&!row.spotify)item=choose(await call('music/search',{...args,library_only:true}),row,false)
-      if(!item&&!row.spotify&&!row.artist&&lines(o.genres??genres).some(g=>clean(g)===row.query)){
+      if(!item&&!row.spotify&&!row.artist&&!row.playlist&&lines(o.genres??genres).some(g=>clean(g)===row.query)){
         // Optional on older Music Assistant servers without a genre controller.
         try{
           const matches=await call('music/genres/library_items',{search:row.query,limit:25})
@@ -153,7 +159,7 @@ function create(call=api){
     }finally{
       row.searchMs=Date.now()-started
     }
-    if(!item)return 'No matching playlist or artist for '+row.query+'.'
+    if(!item)return (row.playlist?'No matching playlist for ':'No matching playlist or artist for ')+row.query+'.'
     if(!allowed())return 'Cancelled'
     row.selected=String(item.name).slice(0,120)
     const playbackStart=Date.now()
