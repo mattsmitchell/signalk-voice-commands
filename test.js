@@ -683,7 +683,7 @@ test('Boaty sends spelled acronyms only to Emma without changing the displayed r
   const reply = handler({ id: 'vhf-readback', text: 'is the v h f on' })
   assert.equal(reply.message, 'VHF is on.')
   await new Promise(setImmediate)
-  assert.deepEqual(spoken, { text: 'V H F is on.' })
+  assert.deepEqual(spoken, { source: 'voice', text: 'V H F is on.' })
   routes['/history']({}, {json:(rows) => assert.equal(rows.find(r=>r.id==='vhf-readback').answer, 'VHF is on.')})
 })
 
