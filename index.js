@@ -457,6 +457,7 @@ module.exports = (app) => {
         const usable=other&&['reading','solar','summary'].includes(other.kind)
         if(features.comparable(local,other)){
           info.alternative=other.query
+          if(other.credit)info.trackAlternative={title:other.title,credit:other.credit}
           info.winner='Checking music catalogue'
         }else if(local&&other&&(audio.signature(local)!==audio.signature(other)||(!isAction(local)&&local.answer!==other.answer&&(!local.instrument&&!local.instruments&&local.kind!=='solar')))){
           info.conflict=true

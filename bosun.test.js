@@ -283,3 +283,18 @@ test('album and track queries restrict search to requested type',async()=>{
     assert.equal(await music.play(intent('play '+type+' day trip from spotify'),cfg,()=>true),'Request accepted')
   }
 })
+
+test('qualified Spotify song requires matching artist or featured credit',async()=>{
+  let plays=0
+  const music=create(async(cmd,args)=>{
+    if(cmd==='player_queues/play_media'){plays++;return null}
+    assert.deepEqual(args.providers,['spotify'])
+    return {tracks:[{name:"I'm On A Boat (feat. T-Pain)",uri:'spotify://track/8'}]}
+  })
+  for(const prefix of ['play song','play track','play']){
+    const row=intent(prefix+" i'm on a boat by t pain from spotify")
+    assert.equal(await music.play(row,cfg,()=>true),'Request accepted')
+  }
+  assert.match(await music.play(intent("play i'm on a boat by pain from spotify"),cfg,()=>true),/No matching/)
+  assert.equal(plays,3)
+})

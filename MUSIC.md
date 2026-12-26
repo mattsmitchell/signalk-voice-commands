@@ -9,3 +9,7 @@ When both recognizers request playback with the same provider and media type but
 History shows the two catalogue matches in Vosk and Whisper order, the selected name, search duration and playback request duration. Request accepted means Music Assistant accepted the command.
 
 Vocabulary refresh includes library playlists, favourite artists and albums, and up to 50 recent names accepted for playback by this plugin since startup. Library refresh is hourly on vocabulary requests. These are recognition hints only.
+
+## 0.8.4 — Songs by artist
+
+Use “play I'm on a Boat by T-Pain” or “play song I'm on a Boat by T-Pain from Spotify”. The plugin searches up to 20 tracks by title per query and checks artist credits and explicit featured credits. For competing title-and-artist requests, a unique local match takes precedence over Spotify fallback. Both valid but different results require a repeat. If the library omits the requested credit, try the artist listed in Music Assistant.

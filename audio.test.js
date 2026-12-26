@@ -137,3 +137,26 @@ for(const first of ['motown','madana']){
     }
   })
 }
+
+for(const heard of ['deep p','deep bay']){
+  test('local credited song beats garbled Vosk artist '+heard,async t=>{
+    const before=process.env.MA_TOKEN
+    t.after(()=>{if(before===undefined)delete process.env.MA_TOKEN;else process.env.MA_TOKEN=before})
+    const calls=[]
+    const f=fixture(t,"play i'm on a boat by t-pain",{music:true,queue:'helm',musicSearch:true,spotifySearch:true,speak:false,
+      testMA:({command,args})=>{
+        calls.push({command,args})
+        if(command==='player_queues/play_media')return null
+        if(args.search_query!=="i'm on a boat")return {tracks:[]}
+        return {tracks:[{name:"I'm On A Boat",artists:[{name:'Other'}],uri:'library://track/1'},
+          {name:"I'm On A Boat",artists:[{name:'The Lonely Island'},{name:'T-Pain'}],uri:'library://track/2'}]}
+      }})
+    process.env.MA_TOKEN='test'
+    const result=await f.send('play i monique boat by '+heard)
+    assert.equal(result.statusCode,200)
+    assert.equal(calls.length,3)
+    assert.ok(calls.slice(0,2).every(x=>x.args.library_only&&x.args.media_types.join()==='track'))
+    assert.equal(calls[2].args.media,'library://track/2')
+    assert.equal(f.read('/history')[0].recording.winner,'Whisper catalogue match')
+  })
+}

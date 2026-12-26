@@ -60,6 +60,15 @@ function intent(text){
   const m=text.match(/^play (.+?)(?: (?:from|on) spotify)?$/)
   if(!m||/^(the )?music$/.test(m[1]))return null
   const media=m[1].match(/^(?:the )?(album|track|song|artist) (.+)$/)
+  const song=(media?media[2]:m[1]).match(/^(.+) by (.+)$/)
+  if(song && (media?['track','song'].includes(media[1]):!/^(?:something by |music by |(?:the )?playlist )/.test(m[1]))){
+    const title=song[1].replace(/’/g,"'"), credit=clean(song[2])
+    const query=clean(title)+' by '+credit
+    if(!clean(title)||!credit||query.length>90||text.includes('[unk]'))return null
+    return {kind:'selection',op:'play',query,type:'track',title,credit,
+      spotify:/ (from|on) spotify$/.test(text),artist:false,playlist:false,
+      answer:'Search for '+title+' by '+song[2]+'.'}
+  }
   if(media){
     const query=clean(media[2])
     if(!query||query.length>90||text.includes('[unk]'))return null
@@ -91,10 +100,21 @@ async function api(command,args,timeout=15000){
 function types(row){
   return row.type?[row.type]:row.playlist?['playlist']:row.artist?['artist']:['playlist','artist']
 }
+// Retain apostrophes for catalogue searches. Compare whole credits, including
+// featured artists, without treating a title-only hit as a match.
+const musicKey=s=>clean(s).replace(/ /g,'')
+function credited(item,row){
+  const parts=String(item.name||'').split(/\s+[(\[]?(?:feat\.?|ft\.?|featuring)\s+/i)
+  if(musicKey(parts[0])!==musicKey(row.title))return false
+  const credits=[...(Array.isArray(item.artists)?item.artists:[]),item.artist,item.artist_str,parts[1]]
+  return credits.some(c=>String(c?.name??c??'').split(/\s+(?:feat\.?|ft\.?|featuring|&|x)\s+|,\s*|;\s*/i)
+    .some(name=>musicKey(name)===musicKey(row.credit))||musicKey(c?.name??c)===musicKey(row.credit))
+}
 function choose(data,row,remote){
   const groups=types(row).map(type=>(data[type+'s']||[]).filter(item=>
     item?.available!==false && typeof item.uri==='string' && item.uri &&
     (!remote || /^spotify(?:--[^:]+)?:\/\//.test(item.uri))))
+  if(row.credit)return groups[0].find(item=>credited(item,row))
   const exact=groups.flat().find(item=>clean(item.name)===row.query)
   if(exact||row.artist||row.type)return exact
   return groups[0].find(item=>row.query.split(' ').every(word=>clean(item.name).split(' ').includes(word)))
@@ -103,7 +123,7 @@ function choose(data,row,remote){
 // playback operation, media type and provider. Never translate artist names.
 function comparable(a,b){
   return a?.kind==='selection'&&b?.kind==='selection'&&!a.dictionaryId&&!b.dictionaryId&&
-    a.query!==b.query&&a.spotify===b.spotify&&a.op===b.op&&types(a).join()===types(b).join()
+    !!a.credit===!!b.credit&&a.query!==b.query&&a.spotify===b.spotify&&a.op===b.op&&types(a).join()===types(b).join()
 }
 function create(call=api){
   const recent=new Set()
@@ -149,23 +169,24 @@ function create(call=api){
   }
   async function compare(row,o,allowed){
     const queries=[row.query,row.recording.alternative]
+    const requests=[row,{...row,query:queries[1],...row.recording.trackAlternative}]
     const matches=[null,null]
     const genre=queries.map(q=>!row.artist&&!row.playlist&&!row.type&&lines(o.genres??genres).some(g=>clean(g)===q))
     for(const remote of (row.spotify?[true]:o.spotifySearch?[false,true]:[false])){
       if(!allowed()||remote&&!o.spotifySearch)return null
       await Promise.all(queries.map(async(query,i)=>{
         if(matches[i])return
-        const result=await call('music/search',{search_query:query,media_types:types(row),limit:20,
+        const result=await call('music/search',{search_query:requests[i].title||query,media_types:types(row),limit:20,
           ...(remote?{providers:['spotify']}:{library_only:true})},remote?30000:15000)
-        matches[i]=choose(result,{...row,query},remote)
+        matches[i]=choose(result,requests[i],remote)
       }))
-      if(matches.every(Boolean))break
+      if(matches.every(Boolean)||(row.credit&&matches.some(Boolean)))break
     }
     row.candidates=matches.map(m=>m?String(m.name).slice(0,120):null)
     const [a,b]=matches
     const same=a&&b&&a.uri===b.uri
-    const winner=same?0:a&&!b&&!genre[1]&&clean(a.name)===queries[0]?0:
-      b&&!a&&!genre[0]&&clean(b.name)===queries[1]?1:-1
+    const winner=same?0:a&&!b&&!genre[1]&&(row.credit||clean(a.name)===queries[0])?0:
+      b&&!a&&!genre[0]&&(row.credit||clean(b.name)===queries[1])?1:-1
     if(winner<0){
       row.clarification=true
       row.recording.winner='Conflict'
@@ -173,11 +194,12 @@ function create(call=api){
       return null
     }
     row.recording.winner=same?'Same catalogue item':winner?'Whisper catalogue match':'Vosk catalogue match'
+    if(row.credit)row.matchedRequest=queries[winner]
     row.answer='Matched '+matches[winner].name+'.'
     return matches[winner]
   }
   async function play(row,o,allowed){
-    const args={search_query:row.query,media_types:types(row),limit:20}
+    const args={search_query:row.title||row.query,media_types:types(row),limit:20}
     const started=Date.now()
     let item=!row.recording?.alternative&&!row.type&&!row.spotify && !row.artist && Date.now()<due && playlists.get(row.query)
     row.playlistCacheHit=!!item
@@ -211,7 +233,7 @@ function create(call=api){
     try{
       const result=await call('player_queues/play_media',{queue_id:o.queue.trim(),media:item.uri,option:'replace'},45000)
       if(!(result===null||result===true||result?.success===true))return 'Playback unconfirmed'
-      const name=clean(item.name)
+      const name=row.credit?(row.matchedRequest||row.query):clean(item.name)
       if(name&&name.length<=70){
         recent.delete(name)
         recent.add(name)
