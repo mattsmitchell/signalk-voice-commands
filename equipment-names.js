@@ -32,11 +32,14 @@ function matchesEquipmentName(label, wanted, normalize) {
   return offset === target.length
 }
 
-// TTS only: preserve punctuation and the original case of ordinary words.
-// Do not run cleanName here: it would remove meaningful hyphens/underscores
-// and alter whole answers rather than just spelling complete uppercase words.
+// Speech only. Recognition and equipment matching use the original labels.
+const spokenInitialisms = new Set([
+  'GPS', 'VHF', 'SSB', 'AIS', 'MMSI', 'USB', 'AC', 'DC', 'AM', 'PM'
+])
 function spellSpeechAcronyms(text) {
-  return text.replace(/\b[A-Z]{2,}\b/g, (word) => [...word].join(' '))
+  return text.replace(/\b[A-Z]{2,}\b/g, word =>
+    spokenInitialisms.has(word) ? [...word].join(' ') : word
+  )
 }
 
 module.exports = { cleanName, spellAcronyms, matchesEquipmentName, spellSpeechAcronyms }

@@ -651,7 +651,7 @@ test('spelled acronym writes use the original exact slug and permission', async 
   assert.deepEqual(calls, [['electrical.czone.SSB_Operation.switch.state', true, undefined, 'signalk-czone']])
 })
 
-test('speech formatting spells complete uppercase words but preserves punctuation and ordinary names', () => {
+test('speech formatting spells known initialisms but preserves punctuation and ordinary names', () => {
   const { spellSpeechAcronyms } = require('./equipment-names')
   const plain = 'VHF is on. SSB Operation, AIS/GPS and USB are off. 120V, A M, Port-side, Vhf.'
   const spoken = 'V H F is on. S S B Operation, A I S/G P S and U S B are off. 120V, A M, Port-side, Vhf.'
@@ -685,4 +685,12 @@ test('Boaty sends spelled acronyms only to Emma without changing the displayed r
   await new Promise(setImmediate)
   assert.deepEqual(spoken, { text: 'V H F is on.' })
   routes['/history']({}, {json:(rows) => assert.equal(rows.find(r=>r.id==='vhf-readback').answer, 'VHF is on.')})
+})
+
+test('uppercase labels and vessel names are words unless explicitly listed for speech',()=>{
+  const {spellSpeechAcronyms}=require('./equipment-names')
+  const plain='GPS, VHF, SSB. RADAR ON, SONAR OFF. PICKLED CATFISH, GALLEY LIGHTS, UNKNOWN. MMSI, AC/DC, AM, PM.'
+  const expected='G P S, V H F, S S B. RADAR ON, SONAR OFF. PICKLED CATFISH, GALLEY LIGHTS, UNKNOWN. M M S I, A C/D C, A M, P M.'
+  assert.equal(spellSpeechAcronyms(plain),expected)
+  assert.equal(spellSpeechAcronyms(expected),expected)
 })
