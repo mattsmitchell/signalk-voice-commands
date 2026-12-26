@@ -51,3 +51,32 @@ test('AIS distances switch to nautical miles above half a mile',()=>{
   assert.equal(formatRange(927),'0.50 nautical miles')
   assert.equal(formatRange(1389),'0.75 nautical miles')
 })
+
+for(const text of ['what is the closest ais target','how far away is pickled catfish']){
+  test('AIS names stay uppercase in history and are spoken as words for '+text,async t=>{
+    const fs=require('node:fs')
+    const dir=fs.mkdtempSync('/tmp/ais-speech-')
+    let send,spoken
+    const routes={}
+    const plugin=require('./index')({
+      getDataDirPath:()=>dir,
+      registerActionHandler:(ctx,key,h)=>{send=v=>h(ctx,key,v)},
+      getPath:()=>({'urn:mrn:imo:mmsi:222222222':boat('PICKLED CATFISH',0.001475,82)}),
+      getSelfPath:k=>k==='navigation.position'?pos(0):undefined
+    })
+    plugin.registerWithRouter({get:(key,h)=>routes[key]=h})
+    t.mock.method(global,'fetch',async(url,opt)=>{
+      if(url.endsWith('/status'))return Response.json({busy:false})
+      assert.ok(url.endsWith('/say'))
+      spoken=JSON.parse(opt.body).text
+      return Response.json({status:'ok'})
+    })
+    plugin.start({speak:true})
+    t.after(()=>{plugin.stop();fs.rmSync(dir,{recursive:true,force:true})})
+    const reply=send({id:'ais-speech',text})
+    await new Promise(setImmediate)
+    assert.match(reply.message,/PICKLED CATFISH was 164 metres/)
+    assert.equal(spoken,reply.message.replace('PICKLED CATFISH','Pickled Catfish'))
+    routes['/history']({},{json:rows=>assert.equal(rows[0].answer,reply.message)})
+  })
+}

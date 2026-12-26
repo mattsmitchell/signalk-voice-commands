@@ -88,7 +88,9 @@ function reading(app,text,options={}) {
     for(const t of list)t.metres=distance(own,t.point)
     const t=list.sort((a,b)=>a.metres-b.metres)[0]
     const range=formatRange(t.metres)
-    return reply((closest?'Closest reported target, ':'')+(t.name||'MMSI '+t.mmsi)+' was '+range+' away. Position reported '+t.age+' seconds ago.')
+    const result=reply((closest?'Closest reported target, ':'')+(t.name||'MMSI '+t.mmsi)+' was '+range+' away. Position reported '+t.age+' seconds ago.')
+    if(t.name)result.aisName=t.name
+    return result
   }
   const phrase=q.replace(/\btemp\b/g,'temperature').replace(/\b(?:saloon|inside)\b/g,'salon')
     .replace(/^temperature in (?:the )?salon$/,'salon temperature').replace(/\bfridge\b/g,'refrigerator').replace(/\bsea\b/g,'water')

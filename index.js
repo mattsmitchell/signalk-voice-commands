@@ -321,7 +321,10 @@ module.exports = (app) => {
     const music = isMusic(row)
     const headers = { 'Content-Type': 'application/json' }
     if (music) headers.Authorization = 'Bearer ' + process.env.MA_TOKEN.trim()
-    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(row.answer+(row.approvalReminder?' '+row.approvalReminder:'')) }
+    // AIS routinely supplies uppercase proper names. Keep raw spelling in history.
+    const speech = row.aisName ? row.answer.replace(row.aisName, name =>
+      name.replace(/\p{Lu}{2,}/gu, word => word[0]+word.slice(1).toLowerCase())) : row.answer
+    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(speech+(row.approvalReminder?' '+row.approvalReminder:'')) }
     const result = await fetch(
       music ? 'http://127.0.0.1:8095/api' : base + '/say',
       {
