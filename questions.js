@@ -58,9 +58,10 @@ const questions = [
   ['apparent wind angle', 'apparent wind direction'],
   ['water depth', 'depth'],
   ['heading', 'true heading'],
-  ['speed over ground', 'boat speed'],
+  ['speed over ground', 'boat speed','speed','sog','s o g','how fast are we moving','how fast is the boat going'],
   ['water temperature', 'sea temperature'],
-  ['course over ground'],
+  ['course over ground','course','cog','c o g'],
+  ['speed through water','speed through the water'],
 ]
 const vocabulary = new Map(
   questions.flatMap(([key, ...rest]) =>
@@ -150,4 +151,3 @@ function special(app, text, options, equipment) {
   return null
 }
 module.exports = { canonical, suggest, special, questions }
-

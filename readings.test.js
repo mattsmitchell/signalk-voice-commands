@@ -137,3 +137,21 @@ test('explicit AIS spelling handles separated letters and rejects duplicate comp
   vessels['urn:mrn:imo:mmsi:123456789']=boat('KU MO',2)
   assert.match(reading(app,'how far is k-u-m-o').answer,/Multiple/)
 })
+
+test('AIS motion uses independent timestamps, zero values, permissions and retention',()=>{
+  const navigation={position:pos(0.5),speedOverGround:leaf(0,3600),courseOverGroundTrue:leaf(0,14400)}
+  const app={getSelfPath:()=>undefined,getPath:()=>({'urn:mrn:imo:mmsi:235014115':{name:'KUMO',navigation}})}
+  const query=q=>reading(app,q)
+  for(const phrase of ['what is the speed and course of kumo',"what is kumo's speed and course",'how fast and in what direction is kumo going']){
+    assert.match(query(phrase).answer,/0.0 knots, reported 1 hour ago.*0 degrees true, reported 4 hours ago/)
+  }
+  for(const phrase of ['what course is kumo on','what is the cog of kumo','what is the c o g of a i s target kumo']){
+    assert.match(query(phrase).answer,/0 degrees true/)
+    assert.match(reading(app,phrase,{aisThreeHours:true}).answer,/No course update/)
+    assert.match(reading(app,phrase,{actions:{'navigation.aisTargets':false}}).answer,/disabled/)
+  }
+  delete navigation.speedOverGround
+  assert.match(query('how fast is kumo going').answer,/unavailable/)
+  for(const phrase of ['what is the boat speed','what is our course','what is our wind speed','what is the wind direction','turn on fan speed','what is our speed and course','how fast is the boat going'])
+    assert.equal(query(phrase),null,phrase)
+})

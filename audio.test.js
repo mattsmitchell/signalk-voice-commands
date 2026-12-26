@@ -186,3 +186,22 @@ for(const [vosk,whisper,extra,winner] of [
     assert.equal(f.writes.length,0)
   })
 }
+
+for(const [local,whisper,expected] of [
+  ['how fast is [unk] doing','how fast is kumo going','7.4 knots'],
+  ['how fast is a i s target [unk] blowing','how fast is ais target kumo going','7.4 knots'],
+  ['what is tomorrow s course',"what is kumo's course",'27 degrees true'],
+  ['what direction is [unk] going','what direction is kumo going','27 degrees true']
+]){
+  test('Whisper AIS motion query '+whisper,async t=>{
+    const leaf=value=>({value,timestamp:new Date().toISOString()})
+    const testVessels={'urn:mrn:imo:mmsi:235014115':{name:'KUMO',navigation:{
+      speedOverGround:leaf(7.4*1852/3600),courseOverGroundTrue:leaf(27*Math.PI/180)}}}
+    const f=fixture(t,whisper,{testVessels,speak:false})
+    const result=await f.send(local)
+    assert.equal(result.statusCode,200)
+    assert.ok(result.message.includes(expected),result.message)
+    assert.equal(f.read('/history')[0].recording.winner,'Whisper')
+    assert.equal(f.calls.length,1)
+  })
+}

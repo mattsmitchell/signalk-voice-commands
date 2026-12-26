@@ -90,6 +90,7 @@ const measures = [
     1,
     'degrees Celsius',
   ],
+  [/^speed through water$/, 'Speed through water', 'navigation.speedThroughWater', 3600/1852, 1, 'knots'],
   [
     /^(?:course over ground|what is our course)$/,
     'Course over ground',
