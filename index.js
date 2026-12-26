@@ -94,6 +94,8 @@ const schema = {
     weather:{type:'boolean',default:false,title:'Use local Boat Weather preview'},
     attitude:{type:'integer',minimum:0,maximum:5,default:5},
     pirateLines:{type:'string',title:'Recognition failure replies'},
+    aisThreeHours:{type:'boolean',default:false,title:'Limit named AIS lookups to three hours'},
+    aisStartupMinutes:{type:'integer',minimum:0,maximum:15,default:5},
     freezerPath: {type:'string', title:'Freezer temperature path (kelvin)'},
     voicePhrases: {type:'string',title:'Marine phrases, one per line'},
     spokenNames: {type:'array',items:{type:'object',properties:{name:{type:'string'},terms:{type:'string'}},required:['name','terms']}},
@@ -324,7 +326,8 @@ module.exports = (app) => {
     // AIS routinely supplies uppercase proper names. Keep raw spelling in history.
     const speech = row.aisName ? row.answer.replace(row.aisName, name =>
       name.replace(/\p{Lu}{2,}/gu, word => word[0]+word.slice(1).toLowerCase())) : row.answer
-    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(speech+(row.approvalReminder?' '+row.approvalReminder:'')) }
+    const spokenText=['reading','solar','summary'].includes(row.kind)?require('./speech-numbers').speechNumbers(speech):speech
+    const body = music ? musicBody(row, options) : { text: spellSpeechAcronyms(spokenText+(row.approvalReminder?' '+row.approvalReminder:'')) }
     const result = await fetch(
       music ? 'http://127.0.0.1:8095/api' : base + '/say',
       {

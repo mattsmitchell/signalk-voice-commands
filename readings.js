@@ -18,7 +18,7 @@ const phrases = [
   'what is the temperature in the salon','what is the temperature inside',
   'what is the outside temp','what is the salon temperature',
   'what is the closest a i s target','what is the nearest a i s vessel',
-  'how far away is the a i s target','how far away is','how far is',
+  'how far away is the a i s target','how far away is','how far is','where was','last reported','what is the last position of',
   'what is the temperature of the freezer','what is the temperature of the refrigerator',
   'what is the outside temperature','what is the temperature outside',
   'what is the temperature of the water','what is the fridge temperature',
@@ -47,7 +47,19 @@ function spoken(name) {
   return name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/[0-9]/g,d=>' '+digits[d]+' ').replace(/[^a-z]+/g,' ').trim()
 }
-function targets(app) {
+function ageText(seconds){
+  const units=[[86400,'day'],[3600,'hour'],[60,'minute'],[1,'second']]
+  const pieces=[]
+  for(const [size,unit] of units){
+    const count=Math.floor(seconds/size)
+    if(count)pieces.push(count+' '+unit+(count===1?'':'s'))
+    seconds%=size
+    if(pieces.length===2)break
+  }
+  return pieces.join(' and ')||'0 seconds'
+}
+function targets(app,stats={}) {
+  Object.assign(stats,{total:0,invalid:0,stale:0,recent:0,unnamed:0,oldestSeconds:0,uptime:Math.floor(process.uptime())})
   const own=app.getSelfPath('mmsi')
   const ownMmsi=String(own?.value??own??'')
   const vessels=app.getPath?.('vessels')||{}
@@ -57,11 +69,18 @@ function targets(app) {
     const mmsi=String(v.mmsi?.value??v.mmsi??id.split('mmsi:')[1]??'')
     if(!/^[0-9]{9}$/.test(mmsi)||mmsi===ownMmsi||mmsi==='000000000')continue
     const leaf=v.navigation?.position
-    const point=position(leaf,180)
-    if(!point)continue
+    stats.total++
+    const point=position(leaf,Infinity)
+    if(!point){stats.invalid++;continue}
+    const ms=Math.max(0,Date.now()-Date.parse(leaf.timestamp))
+    const age=Math.floor(ms/1000)
+    stats.oldestSeconds=Math.max(stats.oldestSeconds,age)
+    if(ms>180000)stats.stale++
+    else stats.recent++
     const raw=v.name?.value??v.name
     const name=typeof raw==='string'?raw.replace(/@/g,'').trim().slice(0,60):''
-    list.push({name,point,mmsi,spoken:spoken(name),age:Math.max(0,Math.round((Date.now()-Date.parse(leaf.timestamp))/1000))})
+    if(!name)stats.unnamed++
+    list.push({name,point,mmsi,spoken:spoken(name),age,ms,source:leaf.$source||'unknown'})
   }
   return list
 }
@@ -69,26 +88,43 @@ function nearbyNames(app,options) {
   if(options.actions?.[ais]===false)return []
   const own=position(app.getSelfPath('navigation.position'),30)
   if(!own)return []
-  return [...new Set(targets(app).sort((a,b)=>distance(own,a.point)-distance(own,b.point))
+  return [...new Set(targets(app).filter(t=>!options.aisThreeHours||t.ms<=10800000).sort((a,b)=>Number(a.ms>180000)-Number(b.ms>180000)||distance(own,a.point)-distance(own,b.point))
     .map(t=>t.spoken).filter(n=>n && n.length<=80 && !/^(hey|okay|hello|turn|switch|activate|engage|set|dim|lower|skip|play|pause|resume)( |$)/.test(n)))].slice(0,100)
 }
 function reading(app,text,options={}) {
   const q=text.replace(/^(?:what is|what's|whats|who is|which is) (?:the )?/,'')
   const closest=/^(?:closest|nearest) (?:a i s|ais) (?:target|boat|vessel|ship)$/.test(q)
-  const named=text.match(/^how far (?:away )?is (?:the )?(?:(?:a i s|ais) (?:target|boat|vessel|ship) )?(.+)$/)
+  const location=text.match(/^(?:what is the last (?:reported )?position of (.+)|where was (.+) last reported)$/)
+  const named=location?[text,location[1]||location[2]]:text.match(/^how far (?:away )?is (?:the )?(?:(?:a i s|ais) (?:target|boat|vessel|ship) )?(.+)$/)
   if(closest||named) {
     const reply=answer=>({kind:'reading',instrument:ais,answer})
     if(options.actions?.[ais]===false)return reply('AIS queries disabled.')
     const own=position(app.getSelfPath('navigation.position'),30)
-    if(!own)return reply('Our position is unavailable or stale.')
+    if(!own&&!location)return reply('Our position is unavailable or stale.')
     const wanted=named && spoken(named[1])
-    const list=targets(app).filter(t=>closest||(wanted&&t.spoken===wanted))
-    if(!list.length)return reply(closest?'No recent AIS targets.':'No recent AIS target with that name.')
-    if(named&&list.length>1)return reply('Multiple AIS targets have that name.')
-    for(const t of list)t.metres=distance(own,t.point)
+    const stats={}
+    const list=targets(app,stats).filter(t=>closest?t.ms<=180000:wanted&&t.spoken===wanted)
+    const warm=closest&&stats.uptime<(options.aisStartupMinutes??5)*60
+    const report=answer=>({...reply((warm?'AIS data may still be filling in. ':'')+answer),aisStats:stats})
+    if(!list.length)return report(closest?'No AIS positions reported in the last 3 minutes.':
+      'No valid AIS position on file for '+named[1]+'.')
+    if(named&&list.length>1)return report('Multiple AIS targets have that name.')
+    if(own)for(const t of list)t.metres=distance(own,t.point)
     const t=list.sort((a,b)=>a.metres-b.metres)[0]
-    const range=formatRange(t.metres)
-    const result=reply((closest?'Closest reported target, ':'')+(t.name||'MMSI '+t.mmsi)+' was '+range+' away. Position reported '+t.age+' seconds ago.')
+    Object.assign(stats,{mmsi:t.mmsi,source:t.source,age:t.age})
+    const range=own?formatRange(t.metres):''
+    const name=t.name||'MMSI '+t.mmsi
+    const age=ageText(t.age)
+    const result=report(closest?
+      name+' is the closest reported vessel'+(warm?' so far':'')+', '+range+' away. Last reported '+age+' ago.':
+      options.aisThreeHours&&t.ms>10800000?
+      'No position update for '+name+' in the last 3 hours.':
+      location?
+      name+' was last reported '+age+' ago at '+Math.abs(t.point.latitude).toFixed(5)+' degrees '+(t.point.latitude<0?'south':'north')+
+        ', '+Math.abs(t.point.longitude).toFixed(5)+' degrees '+(t.point.longitude<0?'west':'east')+'.':
+      t.ms>180000?
+      name+' was last reported '+age+' ago. That position is '+range+' from us now.':
+      name+' was '+range+' away. Last reported '+age+' ago.')
     if(t.name)result.aisName=t.name
     return result
   }

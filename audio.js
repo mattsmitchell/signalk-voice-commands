@@ -62,7 +62,8 @@ async function transcribe(wav,opts){
 }
 // Compare the actual operation and its arguments, excluding changing sensor values.
 function signature(row){
-  const {answer,dictionaryId,...rest}=row
+  const {answer,dictionaryId,aisStats,...rest}=row
+  if(aisStats?.mmsi)rest.target=aisStats.mmsi
   // Ignore an optional spoken article only for explicit playlist comparisons.
   // Keep the original local title for actual searches.
   if(rest.kind==='selection'&&rest.playlist)rest.query=rest.query.replace(/^a (?=\S+ )/,'')

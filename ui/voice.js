@@ -75,6 +75,12 @@ function render() {
       )
       const d = append(row, 'details', '')
       append(d, 'summary', 'Transaction')
+      if(r.aisStats){
+        const s=r.aisStats
+        append(d,'div','AIS · '+s.total+' contacts · '+s.recent+' recent · '+s.stale+' older than 3 min · '+s.invalid+' invalid · '+s.unnamed+' unnamed')
+        append(d,'div','Oldest valid report '+s.oldestSeconds+' s · Server uptime '+s.uptime+' s')
+        if(s.mmsi)append(d,'div','MMSI '+s.mmsi+' · '+s.source+' · '+s.age+' s old')
+      }
       if(r.dictionaryId)append(d,'div','Dictionary · '+r.dictionaryId)
       if(r.learningSuggestion)append(d,'div','Suggested correction for '+r.learningSuggestion)
       append(d, 'div', r.id + ' · ' + (r.route || 'voice.command'))

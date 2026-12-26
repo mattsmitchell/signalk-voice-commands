@@ -12,11 +12,11 @@ test('recent MMSI contacts, antimeridian, own vessel and ambiguity',()=>{
     'urn:mrn:imo:mmsi:444444444':boat('Roam',179.9)}
   const app={getPath:()=>vessels,getSelfPath:k=>k==='mmsi'?'123456789':pos(179.999)}
   const query=q=>reading(app,q).answer
-  assert.deepEqual(nearbyNames(app,{}),['pico','roam'])
-  assert.match(query('what is the closest a i s target'),/Pico was 222 metres/)
+  assert.deepEqual(nearbyNames(app,{}),['pico','roam','old'])
+  assert.match(query('what is the closest a i s target'),/Pico is the closest reported vessel.*222 metres/)
   assert.match(query('how far away is pico'),/222 metres/)
   assert.match(query('how far away is the ais target roam'),/nautical miles/)
-  assert.match(query('how far away is old'),/No recent/)
+  assert.match(query('how far away is old'),/last reported 3 minutes/)
   vessels['urn:mrn:imo:mmsi:555555555']=boat('PICO',179)
   assert.match(query('how far away is pico'),/Multiple/)
   assert.deepEqual(nearbyNames(app,{actions:{'navigation.aisTargets':false}}),[])
@@ -75,8 +75,56 @@ for(const text of ['what is the closest ais target','how far away is pickled cat
     t.after(()=>{plugin.stop();fs.rmSync(dir,{recursive:true,force:true})})
     const reply=send({id:'ais-speech',text})
     await new Promise(setImmediate)
-    assert.match(reply.message,/PICKLED CATFISH was 164 metres/)
-    assert.equal(spoken,reply.message.replace('PICKLED CATFISH','Pickled Catfish'))
+    assert.match(reply.message,/PICKLED CATFISH .*164 metres/)
+    assert.match(spoken,/Pickled Catfish .*one hundred sixty four metres away. Last reported one minute and twenty two seconds ago/)
     routes['/history']({},{json:rows=>assert.equal(rows[0].answer,reply.message)})
   })
 }
+
+test('retained named positions are independent of the closest target window',t=>{
+  const now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const vessels={'urn:mrn:imo:mmsi:261005676':boat('PICKLED CATFISH',0.001,14400),
+    'urn:mrn:imo:mmsi:211766980':boat('NINA',0.002,142),
+    'urn:mrn:imo:mmsi:512016000':boat('',0.005,22),
+    'urn:mrn:imo:mmsi:222222222':boat('Broken',1,-500)}
+  const app={getPath:()=>vessels,getSelfPath:k=>k==='navigation.position'?pos(0):undefined}
+  const ask=(q,options={})=>reading(app,q,{aisStartupMinutes:0,...options})
+  const q='how far away is a i s target pickled catfish'
+  const nearest=ask('closest ais target')
+  assert.match(nearest.answer,/^NINA is the closest reported vessel, 222 metres away. Last reported 2 minutes and 22 seconds ago/)
+  assert.equal(nearest.aisStats.recent,2)
+  assert.equal(nearest.aisStats.oldestSeconds,14400)
+  assert.equal(nearest.aisStats.invalid,1)
+  assert.equal(nearest.aisStats.unnamed,1)
+  assert.match(ask(q).answer,/last reported 4 hours ago. That position is 111 metres from us now/)
+  assert.match(ask(q,{aisThreeHours:true}).answer,/No position update for PICKLED CATFISH in the last 3 hours/)
+  assert.match(ask('how far is broken').answer,/No valid AIS position/)
+  assert.match(ask('how far is missing').answer,/No valid AIS position/)
+  assert.deepEqual(nearbyNames(app,{aisThreeHours:true}),['nina'])
+  for(const seconds of [180,181,10800,10801]){
+    vessels['urn:mrn:imo:mmsi:261005676']=boat('PICKLED CATFISH',0.001,seconds)
+    assert.equal(ask('nearest ais target').aisName,seconds<=180?'PICKLED CATFISH':'NINA')
+    assert.equal(ask(q,{aisThreeHours:true}).answer.includes('No position update'),seconds>10800)
+  }
+  t.mock.method(process,'uptime',()=>13)
+  assert.match(reading(app,'closest ais target').answer,/still be filling in/)
+  t.mock.method(process,'uptime',()=>300)
+  assert.doesNotMatch(reading(app,'closest ais target').answer,/still be filling in/)
+})
+test('spoken measurement formatting and individual MMSI digits',()=>{
+  const {speechNumbers}=require('./speech-numbers')
+  assert.equal(speechNumbers('57 metres, 1.54 nautical miles, 7.7 degrees, -2 degrees.'),
+    'fifty seven metres, one point five four nautical miles, seven point seven degrees, minus two degrees.')
+  assert.equal(speechNumbers('MMSI 512016000 was 164 metres away.'),
+    'MMSI five one two zero one six zero zero zero was one hundred sixty four metres away.')
+})
+test('explicit last position includes hemispheres and age without requiring local GPS',()=>{
+  const app={getSelfPath:()=>undefined,getPath:()=>({'urn:mrn:imo:mmsi:261005676':
+    {name:'PICKLED CATFISH',navigation:{position:leaf({latitude:-35.25,longitude:174.3},14400)}}})}
+  for(const q of ['what is the last position of pickled catfish','where was pickled catfish last reported']){
+    assert.match(reading(app,q).answer,/4 hours ago at 35.25000 degrees south, 174.30000 degrees east/)
+    assert.match(reading(app,q,{aisThreeHours:true}).answer,/No position update/)
+    assert.match(reading(app,q,{actions:{'navigation.aisTargets':false}}).answer,/disabled/)
+  }
+})
