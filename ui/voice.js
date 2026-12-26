@@ -50,6 +50,9 @@ function render() {
         if(a.whisper||a.error)append(row,'small','Whisper · '+(a.error||a.whisper+' · '+a.whisperMs+' ms'))
         append(row,'small','Recognition · '+a.winner+' · '+a.audioMs+' ms audio')
       }
+      if(r.candidates)append(row,'small','Catalogue · '+r.candidates.map(x=>x||'no match').join(' / '))
+      if(r.selected)append(row,'small','Selected · '+r.selected)
+      if(r.searchMs!=null)append(row,'small','Search '+r.searchMs+' ms'+(r.playbackMs!=null?' · Playback request '+r.playbackMs+' ms':''))
       if(r.autoLearned)append(row,'small','Automatically learned')
       if(r.ai)append(row,'small','Groq · '+(r.ai.label?r.ai.label+' · score '+r.ai.score+'/100':r.ai.reason)+' · '+r.ai.ms+' ms')
       if (r.kind === 'rejected')

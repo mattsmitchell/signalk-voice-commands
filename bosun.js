@@ -59,6 +59,14 @@ function intent(text){
     return {kind:'forecast',forecastPeriod,answer:'Requested '+forecastPeriod+' briefing from Boat Weather.'}
   const m=text.match(/^play (.+?)(?: (?:from|on) spotify)?$/)
   if(!m||/^(the )?music$/.test(m[1]))return null
+  const media=m[1].match(/^(?:the )?(album|track|song|artist) (.+)$/)
+  if(media){
+    const query=clean(media[2])
+    if(!query||query.length>90||text.includes('[unk]'))return null
+    const type=media[1]==='song'?'track':media[1]
+    return {kind:'selection',op:'play',query,spotify:/ (from|on) spotify$/.test(text),
+      artist:type==='artist',playlist:false,...(type==='artist'?{}:{type}),answer:'Search for '+type+' '+query+'.'}
+  }
   const artist=/^(?:something|music) by /.test(m[1])
   const playlist=!artist && /^(?:the )?playlist | playlist$/.test(m[1])
   let title=m[1].replace(/^(?:some |the playlist |playlist |something by |music by )/,'')
@@ -80,28 +88,30 @@ async function api(command,args,timeout=15000){
   if(data?.error || data?.error_code)throw Error('Music Assistant error')
   return data && Object.hasOwn(data,'result')? data.result:data
 }
+function types(row){
+  return row.type?[row.type]:row.playlist?['playlist']:row.artist?['artist']:['playlist','artist']
+}
 function choose(data,row,remote){
-  const exact=item=>clean(item.name)===row.query
-  const valid=item=>typeof item.uri==='string' && item.available!==false &&
-    (!remote || /^spotify(?:--[^:]+)?:\/\//.test(item.uri))
-  const lists=(data.playlists||[]).filter(valid)
-  const artists=(data.artists||[]).filter(valid)
-  if(!row.artist){
-    const list=lists.find(exact)
-    if(list)return list
-  }
-  const artist=!row.playlist && artists.find(exact)
-  if(artist)return artist
-  if(row.artist)return null
-  const matches=lists.find(item=>row.query.split(' ').every(word=>clean(item.name).split(' ').includes(word)))
-  return matches
+  const groups=types(row).map(type=>(data[type+'s']||[]).filter(item=>
+    item?.available!==false && typeof item.uri==='string' && item.uri &&
+    (!remote || /^spotify(?:--[^:]+)?:\/\//.test(item.uri))))
+  const exact=groups.flat().find(item=>clean(item.name)===row.query)
+  if(exact||row.artist||row.type)return exact
+  return groups[0].find(item=>row.query.split(' ').every(word=>clean(item.name).split(' ').includes(word)))
+}
+// Only compare the title when both engines independently requested the same
+// playback operation, media type and provider. Never translate artist names.
+function comparable(a,b){
+  return a?.kind==='selection'&&b?.kind==='selection'&&!a.dictionaryId&&!b.dictionaryId&&
+    a.query!==b.query&&a.spotify===b.spotify&&a.op===b.op&&types(a).join()===types(b).join()
 }
 function create(call=api){
+  const recent=new Set()
   let playlists=new Map(), catalogue=[],due=0,loading=null,lastJokes=[],lastReply=0
   function refresh(options){
     if(!options.musicSearch||!options.music||!process.env.MA_TOKEN||Date.now()<due||loading)return
-    loading=Promise.allSettled(['playlists','artists'].map(kind=>call('music/'+kind+'/library_items',
-      kind==='artists'?{favorite:true,limit:100}:{limit:300}))).then(results=>{
+    loading=Promise.allSettled(['playlists','artists','albums'].map(kind=>call('music/'+kind+'/library_items',
+      kind!=='playlists'?{favorite:true,limit:100}:{limit:300}))).then(results=>{
       const library=results[0].value
       const items=Array.isArray(library)?library:library?.items
       playlists=new Map()
@@ -113,15 +123,16 @@ function create(call=api){
       }
       const names=results.flatMap(r=>Array.isArray(r.value)?r.value:r.value?.items||[]).map(i=>clean(i.name)).filter(n=>n && n.length<=70)
       if(names.length||results.every(r=>r.status==='fulfilled'))catalogue=names
-      due=Date.now()+(results.every(r=>r.status==='fulfilled')?86400000:300000)
+      due=Date.now()+(results.every(r=>r.status==='fulfilled')?3600000:300000)
     }).finally(()=>{loading=null})
     return loading
   }
   function phrases(o){
     const tips=forecastPhrases
     if(!o.musicSearch||!o.music)return tips
-    return tips.concat(['play something by','play music by','play some','play the playlist','playlist from spotify','play madonna','play motown','play taylor swift','from spotify','on spotify','play country christmas music from spotify'],
+    return tips.concat(['play album','play track','play song','play artist','play something by','play music by','play some','play the playlist','playlist from spotify','play madonna','play motown','play taylor swift','from spotify','on spotify','play country christmas music from spotify'],
       lines(o.genres??genres).map(clean).filter(s=>s&&s.length<=80).map(s=>'play '+s+' music'),
+      [...recent].reverse().map(s=>'play '+s),
       catalogue.map(s=>'play '+s))
   }
   function joke(options){
@@ -136,14 +147,47 @@ function create(call=api){
     lastJokes=[line,...lastJokes].slice(0,Math.min(6,Math.max(0,choices.length-1)))
     return line
   }
+  async function compare(row,o,allowed){
+    const queries=[row.query,row.recording.alternative]
+    const matches=[null,null]
+    const genre=queries.map(q=>!row.artist&&!row.playlist&&!row.type&&lines(o.genres??genres).some(g=>clean(g)===q))
+    for(const remote of (row.spotify?[true]:o.spotifySearch?[false,true]:[false])){
+      if(!allowed()||remote&&!o.spotifySearch)return null
+      await Promise.all(queries.map(async(query,i)=>{
+        if(matches[i])return
+        const result=await call('music/search',{search_query:query,media_types:types(row),limit:20,
+          ...(remote?{providers:['spotify']}:{library_only:true})},remote?30000:15000)
+        matches[i]=choose(result,{...row,query},remote)
+      }))
+      if(matches.every(Boolean))break
+    }
+    row.candidates=matches.map(m=>m?String(m.name).slice(0,120):null)
+    const [a,b]=matches
+    const same=a&&b&&a.uri===b.uri
+    const winner=same?0:a&&!b&&!genre[1]&&clean(a.name)===queries[0]?0:
+      b&&!a&&!genre[0]&&clean(b.name)===queries[1]?1:-1
+    if(winner<0){
+      row.clarification=true
+      row.recording.winner='Conflict'
+      row.answer='Did you mean '+queries[0]+' or '+queries[1]+'? Please repeat the full play request.'
+      return null
+    }
+    row.recording.winner=same?'Same catalogue item':winner?'Whisper catalogue match':'Vosk catalogue match'
+    row.answer='Matched '+matches[winner].name+'.'
+    return matches[winner]
+  }
   async function play(row,o,allowed){
-    const args={search_query:row.query,media_types:row.playlist?['playlist']:['playlist','artist'],limit:20}
+    const args={search_query:row.query,media_types:types(row),limit:20}
     const started=Date.now()
-    let item=!row.spotify && !row.artist && Date.now()<due && playlists.get(row.query)
+    let item=!row.recording?.alternative&&!row.type&&!row.spotify && !row.artist && Date.now()<due && playlists.get(row.query)
     row.playlistCacheHit=!!item
     try {
+      if(row.recording?.alternative){
+        item=await compare(row,o,allowed)
+        if(!item)return row.clarification?row.answer:'Cancelled'
+      }
       if(!item&&!row.spotify)item=choose(await call('music/search',{...args,library_only:true}),row,false)
-      if(!item&&!row.spotify&&!row.artist&&!row.playlist&&lines(o.genres??genres).some(g=>clean(g)===row.query)){
+      if(!item&&!row.spotify&&!row.artist&&!row.playlist&&!row.type&&lines(o.genres??genres).some(g=>clean(g)===row.query)){
         // Optional on older Music Assistant servers without a genre controller.
         try{
           const matches=await call('music/genres/library_items',{search:row.query,limit:25})
@@ -159,13 +203,21 @@ function create(call=api){
     }finally{
       row.searchMs=Date.now()-started
     }
+    if(!item&&row.type)return 'No matching '+row.type+' for '+row.query+'.'
     if(!item)return (row.playlist?'No matching playlist for ':'No matching playlist or artist for ')+row.query+'.'
     if(!allowed())return 'Cancelled'
     row.selected=String(item.name).slice(0,120)
     const playbackStart=Date.now()
     try{
       const result=await call('player_queues/play_media',{queue_id:o.queue.trim(),media:item.uri,option:'replace'},45000)
-      return result===null||result===true||result?.success===true?'Request accepted':'Playback unconfirmed'
+      if(!(result===null||result===true||result?.success===true))return 'Playback unconfirmed'
+      const name=clean(item.name)
+      if(name&&name.length<=70){
+        recent.delete(name)
+        recent.add(name)
+        if(recent.size>50)recent.delete(recent.values().next().value)
+      }
+      return 'Request accepted'
     }finally{
       row.playbackMs=Date.now()-playbackStart
     }
@@ -200,4 +252,4 @@ async function forecast(period='today',run=promisify(execFile),read=readFile){
     return speech
   }catch{return 'The requested weather briefing is unavailable.'}
 }
-module.exports={spokenWeather,create,intent,forecast,forecastPhrases,genres,jokes}
+module.exports={comparable,spokenWeather,create,intent,forecast,forecastPhrases,genres,jokes}

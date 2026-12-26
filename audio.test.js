@@ -22,6 +22,8 @@ function fixture(t,whisper,settings={}){
     else process.env.GROQ_API_KEY=key})
   t.mock.method(global,'fetch',async(url,opts)=>{
     calls.push(url)
+    if(url.endsWith('/status'))return Response.json({busy:false})
+    if(url.endsWith('/api')&&settings.testMA)return Response.json(settings.testMA(JSON.parse(opts.body)))
     if(url.endsWith('/transcriptions')){
       if(!whisper)throw Error('offline')
       return Response.json({text:whisper})
@@ -104,3 +106,34 @@ test('opt out keeps both recordings and model calls local',async t=>{
   assert.equal(f.calls.length,0)
   assert.equal(f.read('/history')[0].recording.whisper,undefined)
 })
+
+for(const first of ['motown','madana']){
+  test('Spotify audio comparison with '+first,async t=>{
+    const before=process.env.MA_TOKEN
+    t.after(()=>{if(before===undefined)delete process.env.MA_TOKEN;else process.env.MA_TOKEN=before})
+    const calls=[]
+    const f=fixture(t,'play madonna from spotify',{music:true,queue:'helm',musicSearch:true,spotifySearch:true,speak:false,
+      testMA:({command,args})=>{
+        calls.push({command,args})
+        if(command==='player_queues/play_media')return null
+        if(args.search_query==='motown')return {playlists:[{name:'Motown Hits',uri:'spotify://playlist/1'}]}
+        if(args.search_query==='madonna')return {artists:[{name:'Madonna',uri:'spotify--abc://artist/2'}]}
+        return {}
+      }})
+    process.env.MA_TOKEN='test'
+    const result=await f.send('play '+first+' from spotify')
+    const row=f.read('/history')[0]
+    assert.deepEqual(calls.slice(0,2).map(x=>x.args.search_query),[first,'madonna'])
+    assert.ok(calls.slice(0,2).every(x=>x.args.providers[0]==='spotify'))
+    if(first==='motown'){
+      assert.equal(result.statusCode,422)
+      assert.match(row.answer,/motown or madonna/)
+      assert.equal(calls.length,2)
+    }else{
+      assert.equal(result.statusCode,200)
+      assert.equal(calls.length,3)
+      assert.equal(calls[2].args.media,'spotify--abc://artist/2')
+      assert.equal(row.selected,'Madonna')
+    }
+  })
+}

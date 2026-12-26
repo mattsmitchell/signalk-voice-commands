@@ -238,3 +238,48 @@ test('explicit Spotify playlist searches by title and never substitutes an artis
   assert.equal(calls[1][1].media,'spotify://playlist/2')
   assert.equal(calls.length,2)
 })
+
+test('different media types, aliases and sources cannot enter catalogue arbitration',()=>{
+  const {comparable}=require('./bosun')
+  const a=intent('play motown')
+  for(const text of ['play madonna from spotify','play madonna playlist','play artist madonna','play album madonna','play song madonna'])
+    assert.equal(comparable(a,intent(text)),false)
+  assert.equal(comparable(a,{...intent('play madonna'),dictionaryId:'mapped'}),false)
+})
+test('unresolved candidate gets Spotify fallback, local winner remains available',async()=>{
+  const calls=[]
+  const music=create(async(cmd,args)=>{
+    calls.push(args)
+    if(cmd==='player_queues/play_media')return null
+    return args.search_query==='island'?{playlists:[{name:'Island',uri:'library://playlist/1'}]}:{}
+  })
+  const row={...intent('play island'),recording:{alternative:'eye land'}}
+  assert.equal(await music.play(row,cfg,()=>true),'Request accepted')
+  assert.deepEqual(calls.map(a=>a.search_query),['island','eye land','eye land',undefined])
+  assert.equal(calls[2].providers[0],'spotify')
+  assert.equal(calls[3].media,'library://playlist/1')
+  assert.ok(music.phrases(cfg).includes('play island'))
+})
+test('Spotify disabled, timeout and cancelled comparisons cannot cause unintended playback',async()=>{
+  let plays=0
+  const music=create(async(cmd,args)=>{
+    if(cmd==='player_queues/play_media')plays++
+    if(args.providers)throw Error('timeout')
+    return {}
+  })
+  const row=()=>({...intent('play island'),recording:{alternative:'eye land'}})
+  assert.match(await music.play(row(),{...cfg,spotifySearch:false},()=>true),/Did you mean/)
+  await assert.rejects(music.play(row(),cfg,()=>true),/timeout/)
+  assert.equal(await music.play(row(),cfg,()=>false),'Cancelled')
+  assert.equal(plays,0)
+})
+test('album and track queries restrict search to requested type',async()=>{
+  for(const type of ['album','track']){
+    const music=create(async(cmd,args)=>{
+      if(cmd==='player_queues/play_media')return null
+      assert.deepEqual(args.media_types,[type])
+      return {[type+'s']:[{name:'Day Trip',uri:'spotify://'+type+'/2'}]}
+    })
+    assert.equal(await music.play(intent('play '+type+' day trip from spotify'),cfg,()=>true),'Request accepted')
+  }
+})

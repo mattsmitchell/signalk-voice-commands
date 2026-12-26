@@ -299,7 +299,7 @@ module.exports = (app) => {
       return 'Skipped: busy or unavailable'
     if(row.kind==='selection'){
       let outcome
-      try { outcome=await bosun.play(row,options,()=>active&&generation===epoch&&options.musicSearch&&canSkip()&&!permission(row,options)) }
+      try { outcome=await bosun.play(row,options,()=>active&&generation===epoch&&options.musicSearch&&(!row.spotify||options.spotifySearch)&&canSkip()&&!permission(row,options)) }
       catch (err) {
         const playback=row.playbackMs!==undefined
         const timeout=['TimeoutError','AbortError'].includes(err.name)
@@ -455,7 +455,10 @@ module.exports = (app) => {
         local=text.includes('[unk]')?null:utterance(text)
         const other=info.whisper&&utterance(info.whisper)
         const usable=other&&['reading','solar','summary'].includes(other.kind)
-        if(local&&other&&(audio.signature(local)!==audio.signature(other)||(!isAction(local)&&local.answer!==other.answer&&(!local.instrument&&!local.instruments&&local.kind!=='solar')))){
+        if(features.comparable(local,other)){
+          info.alternative=other.query
+          info.winner='Checking music catalogue'
+        }else if(local&&other&&(audio.signature(local)!==audio.signature(other)||(!isAction(local)&&local.answer!==other.answer&&(!local.instrument&&!local.instruments&&local.kind!=='solar')))){
           info.conflict=true
         }else if(!local&&other&&isAction(other)){
           info.conflict=true
@@ -661,7 +664,7 @@ module.exports = (app) => {
               app.error('Unable to save outcome')
             }
           if (action && callback)
-            callback(done(status === 'Request accepted' ? 200 : 502, status))
+            callback(done(row.clarification ? 422 : status === 'Request accepted' ? 200 : 502, status))
         })
         .catch(() => app.error('Unable to finish request'))
     }
