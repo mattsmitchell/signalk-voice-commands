@@ -109,7 +109,7 @@ const wakeDefaults=['hey','okay','hello'].flatMap(p=>['boatswain','boson','sugar
 function pack(devices,options,names=[],extras=[]) {
   const wake=[...new Set((options.wakePhrases??wakeDefaults).split('\n').map(words).filter(Boolean))]
   if(!wake.length||wake.length>30||wake.some(x=>!/^[a-z][a-z ']{1,59}$/.test(x)))return {error:'Use 1 to 30 spoken wake phrases.'}
-  const phrases = new Set()
+  const phrases = new Set(require('./fusion-zones').phrases)
   for(const row of catalogue(devices,options)) {
     for(const term of row.terms.split('|')) phrases.add(words(term))
   }

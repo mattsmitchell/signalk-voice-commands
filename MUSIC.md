@@ -13,3 +13,11 @@ Vocabulary refresh includes library playlists, favourite artists and albums, and
 ## 0.8.4 — Songs by artist
 
 Use “play I'm on a Boat by T-Pain” or “play song I'm on a Boat by T-Pain from Spotify”. The plugin searches up to 20 tracks by title per query and checks artist credits and explicit featured credits. For competing title-and-artist requests, a unique local match takes precedence over Spotify fallback. Both valid but different results require a repeat. If the library omits the requested credit, try the artist listed in Music Assistant.
+
+## 0.9.0 — Fusion speaker zones
+
+Enable music transport, volume control and Fusion speaker zones in Music and playback. Fusion Control must permit writes. Use its instance ID (default helm) and the zone IDs salon, cockpit, bow and tower.
+
+“Turn down the bow speakers” changes only bow by one native level. “Turn up the salon speakers to volume ten” sets salon to exactly 10, even if the current level is higher. Levels are 0–24 subject to the Fusion limit. Zone commands require a timed voice.command request. A failed zone request never falls back to master volume.
+
+“Crank it up”, “crank up the jams”, “crank up the music” and “crank up the tunes” use the usual single Music Assistant volume-up step.

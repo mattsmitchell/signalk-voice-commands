@@ -317,6 +317,9 @@ var signalk_voice_commands = (function () {
       check('Enable volume control', draft.volume, (v) =>
         change({ volume: v }),
       ),
+      check('Enable Fusion speaker zones (requires Fusion Control writes)',draft.fusionZones,v=>change({fusionZones:v})),
+      draft.fusionZones&&field('fusionInstance','Fusion Control device ID (default helm)'),
+      draft.fusionZones&&h('p',null,'Cockpit, salon, bow and tower use native levels 0–24, subject to zone limits. Up or down moves one level.'),
       check('Allow play requests to replace the current queue',draft.musicSearch,v=>change({musicSearch:v})),
       check('Allow Spotify searches, including fallback when local search misses',draft.spotifySearch,v=>change({spotifySearch:v})),
       field('queue', 'Music Assistant queue ID'),

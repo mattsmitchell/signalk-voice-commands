@@ -205,3 +205,12 @@ for(const [local,whisper,expected] of [
     assert.equal(f.calls.length,1)
   })
 }
+
+test('Fusion speaker disagreement never changes a zone or master volume',async t=>{
+  const f=fixture(t,'turn up the tower speakers',{music:true,volume:true,fusionZones:true})
+  const result=await f.send('turn up the bow speakers')
+  assert.equal(result.statusCode,422)
+  assert.equal(f.read('/history')[0].recording.winner,'Conflict')
+  assert.equal(f.writes.length,0)
+  assert.equal(f.calls.length,1)
+})

@@ -131,6 +131,8 @@ const schema = {
       default: '',
       title: 'Default Music Assistant player name for music questions',
     },
+    fusionZones:{type:'boolean',default:false,title:'Enable Fusion speaker zones'},
+    fusionInstance:{type:'string',default:'helm',title:'Fusion Control device ID'},
     volume: {
       type: 'boolean',
       default: false,
@@ -267,6 +269,10 @@ module.exports = (app) => {
     return line.replaceAll('{command}',()=>entry.command)
   }
   async function dispatch(row, generation) {
+    if(row.kind==='music'&&row.slug){
+      return require('./fusion-zones').send(app,row,options,()=>active&&generation===epoch&&
+        options.music===true&&!permission(row,options))
+    }
     if (isCzoneAction(row)) {
       if (!active || generation !== epoch || permission(row, options))
         return 'Switch disabled'
@@ -577,6 +583,10 @@ module.exports = (app) => {
       }
       return response
     }
+    if(result.kind==='music'&&result.slug){
+      if(!obj.id||!obj.issuedAt||route!=='voice.command')return reject(400,'Timed voice command required')
+      if(options.music!==true)return reject(403,'Music control disabled')
+    }
     if(result.kind==='selection'){
       if(!options.musicSearch || (result.spotify&&!options.spotifySearch))return reject(403,'Music search disabled')
       if(!obj.id||!obj.issuedAt||route!=='voice.command')return reject(400,'Timed voice command required')
@@ -588,7 +598,7 @@ module.exports = (app) => {
       if(!line)return reject(422,'Recognition failed')
       result.answer=line
     }
-    if (isMusic(result) && !canSkip())
+    if (isMusic(result) && !result.slug && !canSkip())
       return reject(403, 'Music control disabled or unconfigured')
     const denied = permission(result, options)
     if (denied) return reject(403, denied)
@@ -803,7 +813,7 @@ module.exports = (app) => {
         return res.json({ ...result, answer: await musicReading(result, options) })
       const disabled =
         permission(result, options) ||
-        (isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
+        (result.kind==='music'&&result.slug?(options.music?'':'Music control disabled'):isMusic(result) && !canSkip() ? 'Music ' + musicStatus() : '')
       res.json({
         ...result,
         answer:

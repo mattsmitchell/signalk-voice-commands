@@ -1,13 +1,14 @@
 const { matchesEquipmentName } = require('./equipment-names')
 
 function volumePattern(direction, synonym) {
-  const target = '(?:the )?(?:music|stereo|volume)'
+  const target = '(?:the )?(?:music|stereo|volume|jams|tunes)'
   return new RegExp(
     `^(?:volume ${direction}|${synonym}|turn (?:${direction} ${target}|${target} ${direction}))$`,
   )
 }
 
 const music = [
+  [/^crank (?:it up|up (?:the )?(?:jams|music|tunes|stereo|volume)|(?:the )?(?:jams|music|tunes|stereo|volume) up)$/, 'volume_up', 'Volume up'],
   [/^pause(?: (?:the )?music)?$/, 'pause', 'Pause music'],
   [/^(?:resume|play)(?: (?:the )?music)?$/, 'play', 'Resume music'],
   [/^previous (?:song|track)$/, 'previous', 'Previous track'],
@@ -32,6 +33,8 @@ function percent(text) {
 }
 
 function control(text, equipment, aliases, normalize, modes = []) {
+  const zone=require('./fusion-zones').parse(text,percent)
+  if(zone)return zone
   for (const [pattern, op, answer] of music) {
     if (pattern.test(text)) return { kind: 'music', op, answer }
   }
@@ -132,6 +135,7 @@ function control(text, equipment, aliases, normalize, modes = []) {
 function permission(result, options) {
   if (result.instruments?.some((id) => options.actions?.[id] === false))
     return 'One or more requested readings are disabled'
+  if(result.kind==='music'&&result.slug&&options.fusionZones!==true)return 'Enable Fusion speaker zones in Music and playback'
   const op = result.kind === 'skip' ? 'next' : result.op || result.instrument
   if (op && options.actions?.[op] === false)
     return 'Voice command disabled for ' + op
@@ -174,4 +178,3 @@ function musicBody(row, options) {
 }
 
 module.exports = { control, permission, musicBody }
-
