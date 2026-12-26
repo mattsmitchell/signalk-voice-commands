@@ -47,6 +47,7 @@ function render() {
       if(r.recording){
         const a=r.recording
         append(row,'small','Vosk · '+a.vosk+' · '+a.decodeMs+' ms')
+        if(a.aisMatch)append(row,'small','Only one name matched AIS · MMSI '+a.aisMatch)
         if(a.whisper||a.error)append(row,'small','Whisper · '+(a.error||a.whisper+' · '+a.whisperMs+' ms'))
         append(row,'small','Recognition · '+a.winner+' · '+a.audioMs+' ms audio')
       }

@@ -64,6 +64,7 @@ async function transcribe(wav,opts){
 function signature(row){
   const {answer,dictionaryId,aisStats,...rest}=row
   if(aisStats?.mmsi)rest.target=aisStats.mmsi
+  if(aisStats){rest.aisQuery=aisStats.query;if(!aisStats.mmsi)rest.aisMatches=aisStats.matches}
   // Ignore an optional spoken article only for explicit playlist comparisons.
   // Keep the original local title for actual searches.
   if(rest.kind==='selection'&&rest.playlist)rest.query=rest.query.replace(/^a (?=\S+ )/,'')

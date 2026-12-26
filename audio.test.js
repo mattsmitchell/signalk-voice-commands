@@ -11,7 +11,8 @@ function fixture(t,whisper,settings={}){
   const routes={},calls=[],writes=[]
   let put
   const plugin=require('./index')({getDataDirPath:()=>dir,registerActionHandler:(_,p,f)=>put=f,
-    getSelfPath:k=>k==='electrical.czone'?{Salon_Lights:{switch:{state:{value:true}}}}:undefined,
+    getPath:()=>settings.testVessels||{},
+    getSelfPath:k=>settings.testVessels&&k==='navigation.position'?{value:{latitude:0,longitude:0},timestamp:new Date().toISOString()}:k==='electrical.czone'?{Salon_Lights:{switch:{state:{value:true}}}}:undefined,
     putSelfPath:(...args)=>{writes.push(args);return {state:'COMPLETED',statusCode:200}}})
   const options={audioMode:'compare',circuits:[{slug:'Salon_Lights',enabled:true}],...settings}
   const get=(p,f)=>routes[p]=f
@@ -158,5 +159,30 @@ for(const heard of ['deep p','deep bay']){
     assert.ok(calls.slice(0,2).every(x=>x.args.library_only&&x.args.media_types.join()==='track'))
     assert.equal(calls[2].args.media,'library://track/2')
     assert.equal(f.read('/history')[0].recording.winner,'Whisper catalogue match')
+  })
+}
+
+for(const [vosk,whisper,extra,winner] of [
+  ['tomorrow','kumo',null,'Whisper'],
+  ['a i s target tomorrow','ais target kumo',null,'Whisper'],
+  ['kumo','tomorrow',null,'Vosk'],
+  ['a i s target [unk] bilge kay u s o','ais target kumo spelled k-u-m-o',null,'Whisper'],
+  ['tomorrow','kumo','TOMORROW','Conflict'],
+  ['tomorrow','kumo','KUMO','Conflict']
+]){
+  test('AIS comparison '+vosk+' / '+whisper+' with extra '+extra,async t=>{
+    const vessel=name=>({name,navigation:{position:{value:{latitude:0,longitude:1},timestamp:new Date().toISOString()}}})
+    const testVessels={'urn:mrn:imo:mmsi:235014115':vessel('KUMO')}
+    if(extra)testVessels['urn:mrn:imo:mmsi:123456789']=vessel(extra)
+    const f=fixture(t,'how far away is '+whisper,{testVessels,speak:false})
+    const result=await f.send('how far away is '+vosk)
+    const row=f.read('/history')[0]
+    assert.equal(row.recording.winner,winner)
+    assert.equal(result.statusCode,extra?422:200)
+    if(!extra){
+      assert.match(result.message,/KUMO was/)
+      assert.equal(row.aisStats.mmsi,'235014115')
+    }
+    assert.equal(f.writes.length,0)
   })
 }

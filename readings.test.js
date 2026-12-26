@@ -128,3 +128,12 @@ test('explicit last position includes hemispheres and age without requiring loca
     assert.match(reading(app,q,{actions:{'navigation.aisTargets':false}}).answer,/disabled/)
   }
 })
+test('explicit AIS spelling handles separated letters and rejects duplicate compact names',()=>{
+  const vessels={'urn:mrn:imo:mmsi:235014115':boat('KUMO',1)}
+  const app={getPath:()=>vessels,getSelfPath:k=>k==='navigation.position'?pos(0):undefined}
+  for(const name of ['k-u-m-o','k u m o','kumo spelled k-u-m-o','kumo spelt k u m o','kumo spelled kumo']){
+    assert.equal(reading(app,'how far away is '+name).aisName,'KUMO')
+  }
+  vessels['urn:mrn:imo:mmsi:123456789']=boat('KU MO',2)
+  assert.match(reading(app,'how far is k-u-m-o').answer,/Multiple/)
+})

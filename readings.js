@@ -18,7 +18,7 @@ const phrases = [
   'what is the temperature in the salon','what is the temperature inside',
   'what is the outside temp','what is the salon temperature',
   'what is the closest a i s target','what is the nearest a i s vessel',
-  'how far away is the a i s target','how far away is','how far is','where was','last reported','what is the last position of',
+  'how far away is the a i s target','how far away is','how far is','spelled','spelt','where was','last reported','what is the last position of',
   'what is the temperature of the freezer','what is the temperature of the refrigerator',
   'what is the outside temperature','what is the temperature outside',
   'what is the temperature of the water','what is the fridge temperature',
@@ -101,13 +101,18 @@ function reading(app,text,options={}) {
     if(options.actions?.[ais]===false)return reply('AIS queries disabled.')
     const own=position(app.getSelfPath('navigation.position'),30)
     if(!own&&!location)return reply('Our position is unavailable or stale.')
-    const wanted=named && spoken(named[1])
-    const stats={}
-    const list=targets(app,stats).filter(t=>closest?t.ms<=180000:wanted&&t.spoken===wanted)
+    // Only collapse letters after an explicit spelling cue, or for a
+    // complete run of standalone letters. Keep normal vessel names intact.
+    const spelling=named?.[1].match(/(?:^| )(?:spelled|spelt) ([a-z](?:[ -]*[a-z]){1,29})$/i)
+    const letters=spelling?.[1]??(named&&/^[a-z](?:[ -]+[a-z]){2,29}$/i.test(named[1])?named[1]:null)
+    const wanted=named&&(letters?letters.replace(/[ -]/g,''):spoken(named[1]))
+    const stats={query:closest?'closest':location?'position':'distance'}
+    const list=targets(app,stats).filter(t=>closest?t.ms<=180000:wanted&&(letters?t.spoken.replace(/ /g,''):t.spoken)===wanted)
+    stats.matches=list.length
     const warm=closest&&stats.uptime<(options.aisStartupMinutes??5)*60
     const report=answer=>({...reply((warm?'AIS data may still be filling in. ':'')+answer),aisStats:stats})
     if(!list.length)return report(closest?'No AIS positions reported in the last 3 minutes.':
-      'No valid AIS position on file for '+named[1]+'.')
+      'No valid AIS position on file for '+(letters?wanted:named[1])+'.')
     if(named&&list.length>1)return report('Multiple AIS targets have that name.')
     if(own)for(const t of list)t.metres=distance(own,t.point)
     const t=list.sort((a,b)=>a.metres-b.metres)[0]

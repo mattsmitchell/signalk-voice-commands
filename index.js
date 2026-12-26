@@ -461,7 +461,16 @@ module.exports = (app) => {
         local=text.includes('[unk]')?null:utterance(text)
         const other=info.whisper&&utterance(info.whisper)
         const usable=other&&['reading','solar','summary'].includes(other.kind)
-        if(features.comparable(local,other)){
+        const left=local?.aisStats,right=other?.aisStats
+        if(left&&right&&left.query===right.query&&left.query!=='closest'&&
+          !local.dictionaryId&&!other.dictionaryId&&
+          ((left.matches===1&&right.matches===0)||(right.matches===1&&left.matches===0))){
+          // A missing target is not a competing interpretation. Never persist
+          // an alias between the transcripts, since contacts change over time.
+          if(right.matches===1)value.text=info.whisper
+          info.winner=right.matches===1?'Whisper':'Vosk'
+          info.aisMatch=(right.matches===1?right:left).mmsi
+        }else if(features.comparable(local,other)){
           info.alternative=other.query
           if(other.credit)info.trackAlternative={title:other.title,credit:other.credit}
           info.winner='Checking music catalogue'
